@@ -11,6 +11,11 @@ const dataDir = process.env.BOARDY_DATA_DIR || path.join(root, 'data');
 const dataFile = path.join(dataDir, 'boardy.json');
 const port = Number(process.env.PORT || 4173);
 const authAttempts = new Map();
+const envFlag = (name, fallback) => { const value = String(process.env[name] ?? '').trim().toLowerCase(); return value ? ['1', 'true', 'yes', 'on'].includes(value) : fallback; };
+// Open sign-up stays on by default. The shared demo account is off by default in production.
+const registrationOpen = envFlag('BOARDY_ALLOW_REGISTRATION', true);
+const demoEnabled = envFlag('BOARDY_ENABLE_DEMO', process.env.NODE_ENV !== 'production');
+const serverFeatures = { registration: registrationOpen, demo: demoEnabled };
 const validThemes = new Set(['dark', 'light', 'violet', 'ember', 'forest', 'contrast', 'paper', 'mint']);
 
 fs.mkdirSync(dataDir, { recursive: true });
@@ -417,7 +422,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/session' && req.method === 'GET') {
       const user = currentUser(req, store);
-      return sendJson(res, 200, user ? { user: safeUser(user), data: workspaceData(store, user) } : { user: null });
+      return sendJson(res, 200, user ? { user: safeUser(user), data: workspaceData(store, user), features: serverFeatures } : { user: null, features: serverFeatures });
     }
     if (url.pathname === '/api/register' && req.method === 'POST') {
       if (authBlocked(address)) return sendJson(res, 429, { error: 'Too many authentication attempts. Try again in a few minutes.' });
@@ -425,6 +430,9 @@ const server = http.createServer(async (req, res) => {
       const name = String(body.name || '').trim().slice(0, 80);
       const email = String(body.email || '').trim().toLowerCase().slice(0, 160);
       const password = String(body.password || '');
+      // With sign-up closed, only someone holding a pending invitation for this email can register.
+      const invitation = !registrationOpen && body.inviteToken ? findInvitation(store, String(body.inviteToken)) : null;
+      if (!registrationOpen && invitation?.email !== email) return sendJson(res, 403, { error: 'New accounts can only be created from an invitation on this server.' });
       if (name.length < 2 || !/^\S+@\S+\.\S+$/.test(email) || password.length < 8) { recordAuthFailure(address); return sendJson(res, 400, { error: 'Use a name, a valid email, and a password of at least 8 characters.' }); }
       if (store.users.some(user => user.email === email)) { recordAuthFailure(address); return sendJson(res, 409, { error: 'That email is already registered.' }); }
       const credentials = hashPassword(password);
@@ -449,6 +457,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { user: safeUser(user), data: workspaceData(store, user) }, { 'set-cookie': sessionCookie(token) });
     }
     if (url.pathname === '/api/demo' && req.method === 'POST') {
+      if (!demoEnabled) return sendJson(res, 404, { error: 'The demo workspace is not available on this server.' });
       let user = store.users.find(item => item.email === 'demo@boardy.local');
       if (!user) { const credentials = hashPassword('boardy-demo'); user = { id: id('user'), name: 'Alex Morgan', email: 'demo@boardy.local', avatar: 'AM', passwordSalt: credentials.salt, passwordHash: credentials.hash, data: { boards: [seedBoard('Alex’s workspace')], theme: 'dark', wallpaper: 'aurora', sidebarCollapsed: false }, createdAt: now() }; store.users.push(user); }
       const token = crypto.randomBytes(32).toString('hex'); store.sessions[token] = { userId: user.id, expires: Date.now() + 1000 * 60 * 60 * 24 * 14 }; writeStore(store);

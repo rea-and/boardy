@@ -121,4 +121,36 @@ try {
   server.kill();
   fs.rmSync(dataDir, { recursive: true, force: true });
 }
+// Closed sign-up and a disabled demo, on a second server.
+{
+  const port2 = port + 1000;
+  const base2 = `http://127.0.0.1:${port2}`;
+  const dataDir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'boardy-test-'));
+  const mailbox2 = path.join(dataDir2, 'mailbox.txt');
+  const sendmail2 = path.join(dataDir2, 'fake-sendmail.sh');
+  fs.writeFileSync(sendmail2, `#!/bin/sh\ncat >> "${mailbox2}"\n`, { mode: 0o755 });
+  const closed = spawn(process.execPath, [path.join(root, 'server/index.js')], { env: { ...process.env, PORT: String(port2), BOARDY_DATA_DIR: dataDir2, BOARDY_SENDMAIL_PATH: sendmail2, BOARDY_ALLOW_REGISTRATION: '0', NODE_ENV: 'production', BOARDY_ENABLE_DEMO: '' }, stdio: 'ignore' });
+  const post = (route, body, cookieValue = '') => fetch(base2 + route, { method: 'POST', headers: { 'content-type': 'application/json', cookie: cookieValue }, body: JSON.stringify(body) });
+  try {
+    for (let i = 0; i < 50; i += 1) { try { if ((await fetch(base2 + '/api/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
+    const features = (await (await fetch(base2 + '/api/session')).json()).features;
+    check('session reports closed sign-up and no demo', features.registration === false && features.demo === false);
+    check('demo is off by default in production', (await post('/api/demo', {})).status === 404);
+    check('open registration is refused', (await post('/api/register', { name: 'Stranger', email: 'stranger@example.com', password: 'password123' })).status === 403);
+  } finally { closed.kill(); }
+  // Restart with an owner seeded on disk, then invite someone and let them register with the token.
+  const ownerSalt = 'aa'.repeat(16);
+  const { scryptSync } = await import('node:crypto');
+  fs.writeFileSync(path.join(dataDir2, 'boardy.json'), JSON.stringify({ users: [{ id: 'user_owner', name: 'Owner Person', email: 'owner@example.com', avatar: 'OP', passwordSalt: ownerSalt, passwordHash: scryptSync('password123', ownerSalt, 64).toString('hex'), data: { boards: [{ id: 'board_closed', title: 'Closed', lists: [] }] } }], sessions: {} }));
+  const reopened = spawn(process.execPath, [path.join(root, 'server/index.js')], { env: { ...process.env, PORT: String(port2), BOARDY_DATA_DIR: dataDir2, BOARDY_SENDMAIL_PATH: sendmail2, BOARDY_ALLOW_REGISTRATION: 'false' }, stdio: 'ignore' });
+  try {
+    for (let i = 0; i < 50; i += 1) { try { if ((await fetch(base2 + '/api/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
+    const login = await post('/api/login', { email: 'owner@example.com', password: 'password123' });
+    const ownerCookie = login.headers.get('set-cookie').split(';')[0];
+    const invite = await (await post('/api/board-invitations', { boardId: 'board_closed', email: 'guest@example.com', role: 'viewer' }, ownerCookie)).json();
+    const token = invite.invitationUrl.split('/invite-')[1];
+    check('invitation token cannot register another email', (await post('/api/register', { name: 'Someone Else', email: 'else@example.com', password: 'password123', inviteToken: token })).status === 403);
+    check('invited email can register while sign-up is closed', (await post('/api/register', { name: 'Guest Person', email: 'guest@example.com', password: 'password123', inviteToken: token })).status === 201);
+  } finally { reopened.kill(); fs.rmSync(dataDir2, { recursive: true, force: true }); }
+}
 process.exit(failures ? 1 : 0);

@@ -74,6 +74,7 @@ let dialogModel = null;
 let dialogReturnFocus = null;
 let pendingInvitation = null;
 let pendingInvitationToken = '';
+let serverFeatures = { registration: true, demo: true };
 
 function slugifyBoardTitle(value) {
   return String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'board';
@@ -141,6 +142,7 @@ function rememberedBoardId(userId) {
 async function api(path, options = {}) {
   const response = await fetch(appRoot + path, { headers: { 'content-type': 'application/json', ...(options.headers || {}) }, ...options });
   const body = await response.json().catch(() => ({}));
+  if (body && body.features && typeof body.features === 'object') serverFeatures = { ...serverFeatures, ...body.features };
   if (!response.ok) throw Object.assign(new Error(body.error || 'Something went wrong'), { status: response.status });
   return body;
 }
@@ -376,10 +378,13 @@ function renderAuth(mode = 'login', error = '', invitation = pendingInvitation) 
   $('#auth-form').addEventListener('submit', async event => {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
+    if (register && pendingInvitationToken) values.inviteToken = pendingInvitationToken;
     try { await finishAuthentication(await api(register ? '/api/register' : '/api/login', { method: 'POST', body: JSON.stringify(values) })); }
     catch (err) { renderAuth(mode, err.message, invitation); }
   });
   $('#auth-toggle').addEventListener('click', () => renderAuth(register ? 'login' : 'register', '', invitation));
+  if (!serverFeatures.demo) $('#demo-login')?.remove();
+  if (!serverFeatures.registration && !invitation) $('.auth-switch').textContent = 'New here? Ask the person who runs this Boardy server for an invitation.';
   if (!register) {
     $('#password').closest('.field').insertAdjacentHTML('afterend', '<button type="button" class="auth-link forgot-link" id="forgot-password">Forgot your password?</button>');
     $('#forgot-password').addEventListener('click', () => renderForgotPassword($('#email').value));

@@ -341,7 +341,9 @@ Boardy accepts these environment variables:
 | PORT | 4173 | HTTP port used by Boardy. |
 | BOARDY_DATA_DIR | ./data | Directory containing the persistent boardy.json store. The server reads it once at startup and keeps it in memory, so stop Boardy before editing or restoring the file by hand. |
 | BOARDY_TRUST_PROXY | unset | Set to `1` when Boardy runs behind a reverse proxy (nginx, Caddy) that sets `X-Forwarded-For`. Sign-in rate limiting then applies per client instead of to the proxy's single address. Leave unset when Boardy is reachable directly. |
-| NODE_ENV | unset | Set to production to add the Secure cookie attribute. |
+| NODE_ENV | unset | Set to production to add the Secure cookie attribute. Production also turns the demo workspace off unless `BOARDY_ENABLE_DEMO` is set. |
+| BOARDY_ALLOW_REGISTRATION | `1` | Set to `0` to close public sign-up. People can then create an account only from a board invitation sent to their email address. |
+| BOARDY_ENABLE_DEMO | `1`, or `0` when NODE_ENV=production | Shows **Open the demo workspace** on the sign-in screen. Everyone who opens the demo shares one account, so keep it off on public servers. |
 | BOARDY_PUBLIC_URL | derived from the request | Complete public app URL used in invitation and password reset emails. Include the `/boardy` subpath when applicable. Recommended in production so reset links never depend on the request's Host header. |
 | BOARDY_MAIL_FROM | `Boardy <boardy@localhost>` | From header used for invitation and password reset emails. |
 | BOARDY_SENDMAIL_PATH | `/usr/sbin/sendmail` | Sendmail-compatible executable used for invitation and password reset delivery. |
@@ -599,7 +601,7 @@ Common issues:
 
 1. Open Boardy through the HTTPS URL.
 2. Choose Create an account and use a valid email address and a password of at least eight characters.
-3. Or choose Open the demo workspace to explore the interface without creating an account.
+3. Or choose Open the demo workspace to explore the interface without creating an account. The demo is available by default in development; production servers show it only when `BOARDY_ENABLE_DEMO=1`.
 4. Create a board and lists, then add cards.
 5. Open a card to edit descriptions, labels, due dates, checklists, members, comments, and attachments.
 6. Use Customize to select a theme, wallpaper, and backup actions.
