@@ -16,7 +16,7 @@ const envFlag = (name, fallback) => { const value = String(process.env[name] ?? 
 const registrationOpen = envFlag('BOARDY_ALLOW_REGISTRATION', true);
 const demoEnabled = envFlag('BOARDY_ENABLE_DEMO', process.env.NODE_ENV !== 'production');
 const serverFeatures = { registration: registrationOpen, demo: demoEnabled };
-const validThemes = new Set(['dark', 'light', 'violet', 'ember', 'forest', 'contrast', 'paper', 'mint']);
+const validThemes = new Set(['system', 'dark', 'light', 'violet', 'ember', 'forest', 'contrast', 'paper', 'mint']);
 
 fs.mkdirSync(dataDir, { recursive: true });
 
@@ -462,7 +462,7 @@ const server = http.createServer(async (req, res) => {
       if (name.length < 2 || !/^\S+@\S+\.\S+$/.test(email) || password.length < 8) { recordAuthFailure(address); return sendJson(res, 400, { error: 'Use a name, a valid email, and a password of at least 8 characters.' }); }
       if (store.users.some(user => user.email === email)) { recordAuthFailure(address); return sendJson(res, 409, { error: 'That email is already registered.' }); }
       const credentials = hashPassword(password);
-      const user = { id: id('user'), name, email, avatar: name.split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase(), passwordSalt: credentials.salt, passwordHash: credentials.hash, data: { boards: [seedBoard(`${name.split(' ')[0]}'s workspace`)], theme: 'dark', wallpaper: 'aurora', sidebarCollapsed: false }, createdAt: now() };
+      const user = { id: id('user'), name, email, avatar: name.split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase(), passwordSalt: credentials.salt, passwordHash: credentials.hash, data: { boards: [seedBoard(`${name.split(' ')[0]}'s workspace`)], theme: 'system', wallpaper: 'aurora', sidebarCollapsed: false }, createdAt: now() };
       store.users.push(user);
       const token = crypto.randomBytes(32).toString('hex');
       pruneExpired(); store.sessions[token] = { userId: user.id, expires: Date.now() + 1000 * 60 * 60 * 24 * 14 };

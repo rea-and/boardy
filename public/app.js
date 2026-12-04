@@ -118,9 +118,18 @@ const searchableCard = card => [card.title, card.description, ...(card.labels ||
 const wallpaperMap = {
   aurora: '#14383a',
   night: '#1b2444',
-  sand: '#58433a'
+  sand: '#58433a',
+  forest: '#16352b',
+  ocean: '#12344a',
+  plum: '#3a2440',
+  graphite: '#262b33'
 };
+const wallpaperOptions = [
+  { id: 'aurora', name: 'Aurora' }, { id: 'night', name: 'Night sky' }, { id: 'sand', name: 'Warm sand' }, { id: 'forest', name: 'Forest' },
+  { id: 'ocean', name: 'Ocean' }, { id: 'plum', name: 'Plum' }, { id: 'graphite', name: 'Graphite' }
+];
 const themeOptions = [
+  { id: 'system', name: 'Match system', preview: 'system' },
   { id: 'dark', name: 'Midnight', preview: 'midnight' },
   { id: 'light', name: 'Daylight', preview: 'daylight' },
   { id: 'violet', name: 'Violet hour', preview: 'violet' },
@@ -140,7 +149,11 @@ const boardColorOptions = [
   { color: '#4ac67a', name: 'Green' },
   { color: '#ef8354', name: 'Coral' },
   { color: '#d05a9d', name: 'Pink' },
-  { color: '#64748b', name: 'Slate' }
+  { color: '#64748b', name: 'Slate' },
+  { color: '#e85d4a', name: 'Red' },
+  { color: '#22b8cf', name: 'Cyan' },
+  { color: '#6366f1', name: 'Indigo' },
+  { color: '#84cc16', name: 'Lime' }
 ];
 const labelColors = [
   { id: 'teal', name: 'Teal' }, { id: 'green', name: 'Green' }, { id: 'blue', name: 'Blue' }, { id: 'violet', name: 'Violet' },
@@ -387,10 +400,15 @@ function moveList(listId, targetListId, placeAfter = false) {
   renderBoardOnly();
   return true;
 }
+// "Match system" follows the operating system's light or dark preference.
+const systemDarkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+function effectiveTheme() { return state.theme === 'system' ? (systemDarkQuery && !systemDarkQuery.matches ? 'light' : 'dark') : state.theme; }
+systemDarkQuery?.addEventListener?.('change', () => { if (state.theme === 'system') setPreferences(); });
 function setPreferences() {
-  document.documentElement.dataset.theme = state.theme;
-  document.querySelector('meta[name=\"theme-color\"]')?.setAttribute('content', themeColors[state.theme] || themeColors.dark);
-  const background = state.wallpaper && state.wallpaper.startsWith('data:') ? 'url(\"' + state.wallpaper + '\")' : (lightThemeBackgrounds[state.theme] || wallpaperMap[state.wallpaper] || wallpaperMap.aurora);
+  const theme = effectiveTheme();
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name=\"theme-color\"]')?.setAttribute('content', themeColors[theme] || themeColors.dark);
+  const background = state.wallpaper && state.wallpaper.startsWith('data:') ? 'url(\"' + state.wallpaper + '\")' : (lightThemeBackgrounds[theme] || wallpaperMap[state.wallpaper] || wallpaperMap.aurora);
   document.documentElement.style.setProperty('--wallpaper', background);
 }
 const maxWorkspaceBytes = 7_500_000;
@@ -1665,7 +1683,7 @@ function renderComment(comment, index, board) {
 }
 function renderSettings() {
   const themes = themeOptions.map(theme => '<button class=\"theme-choice ' + (state.theme === theme.id ? 'active' : '') + '\" data-action=\"set-theme\" data-theme=\"' + theme.id + '\"><strong>' + theme.name + '</strong><div class=\"theme-preview ' + theme.preview + '\"></div></button>').join('');
-  $('#modal-root').innerHTML = '<div class=\"modal-layer\" data-action=\"close-modal\"><div class=\"modal\" data-stop><div class=\"modal-head\"><h2>Customize your space</h2><button class=\"icon-btn close\" data-action=\"close-modal\" aria-label=\"Close\">×</button></div><div class=\"modal-body\"><div class=\"modal-label\" style=\"margin-top:0\">Theme</div><div class=\"settings-grid theme-grid\">' + themes + '</div><div class=\"modal-label\">Wallpaper</div><div class=\"settings-grid\"><button class=\"wallpaper-choice ' + (state.wallpaper === 'aurora' ? 'active' : '') + '\" data-action=\"set-wallpaper\" data-wallpaper=\"aurora\"><div class=\"wallpaper-swatch wallpaper-aurora\"></div><span>Aurora</span></button><button class=\"wallpaper-choice ' + (state.wallpaper === 'night' ? 'active' : '') + '\" data-action=\"set-wallpaper\" data-wallpaper=\"night\"><div class=\"wallpaper-swatch wallpaper-night\"></div><span>Night sky</span></button><button class=\"wallpaper-choice ' + (state.wallpaper === 'sand' ? 'active' : '') + '\" data-action=\"set-wallpaper\" data-wallpaper=\"sand\"><div class=\"wallpaper-swatch wallpaper-sand\"></div><span>Warm sand</span></button><button class=\"wallpaper-choice ' + (state.wallpaper && state.wallpaper.startsWith('data:') ? 'active' : '') + '\" data-action=\"upload-wallpaper\"><div class=\"wallpaper-swatch wallpaper-file\"></div><span>Upload image</span></button></div><div class=\"upload-row\"><span>Choose a custom image from your device. It stays in your Boardy workspace.</span><label class=\"secondary-btn\" style=\"font-size:12px;white-space:nowrap\">Browse<input id=\"wallpaper-input\" type=\"file\" accept=\"image/*\" hidden /></label></div></div></div></div>';
+  $('#modal-root').innerHTML = '<div class=\"modal-layer\" data-action=\"close-modal\"><div class=\"modal\" data-stop><div class=\"modal-head\"><h2>Customize your space</h2><button class=\"icon-btn close\" data-action=\"close-modal\" aria-label=\"Close\">×</button></div><div class=\"modal-body\"><div class=\"modal-label\" style=\"margin-top:0\">Theme</div><div class=\"settings-grid theme-grid\">' + themes + '</div><div class=\"modal-label\">Wallpaper</div><div class=\"settings-grid wallpaper-grid\">' + wallpaperOptions.map(option => '<button class=\"wallpaper-choice ' + (state.wallpaper === option.id ? 'active' : '') + '\" data-action=\"set-wallpaper\" data-wallpaper=\"' + option.id + '\"><div class=\"wallpaper-swatch wallpaper-' + option.id + '\"></div><span>' + option.name + '</span></button>').join('') + '<button class=\"wallpaper-choice ' + (state.wallpaper && state.wallpaper.startsWith('data:') ? 'active' : '') + '\" data-action=\"upload-wallpaper\"><div class=\"wallpaper-swatch wallpaper-file\"></div><span>Upload image</span></button></div><div class=\"upload-row\"><span>Choose a custom image from your device. It stays in your Boardy workspace.</span><label class=\"secondary-btn\" style=\"font-size:12px;white-space:nowrap\">Browse<input id=\"wallpaper-input\" type=\"file\" accept=\"image/*\" hidden /></label></div></div></div></div>';
   $('#modal-root .modal-body').insertAdjacentHTML('beforeend', '<div class="modal-label">Backup</div><div class="backup-panel"><div><strong>Portable workspace backup</strong><p>Export every board, card, attachment, theme, wallpaper, and layout preference to one JSON file.</p></div><div class="backup-actions"><button class="secondary-btn" data-action="export-backup">↓ Export</button><label class="secondary-btn">↑ Import<input id="backup-input" type="file" accept="application/json,.json" hidden /></label></div></div>');
   $('#modal-root .modal-body').insertAdjacentHTML('afterbegin', '<div class="settings-account-row"><span class="avatar">' + esc(state.user.avatar || initials(state.user.name)) + '</span><div><strong>' + esc(state.user.name) + '</strong><small>' + esc(state.user.email) + '</small></div><button class="secondary-btn" data-action="account">Manage account</button></div>');
   $('#wallpaper-input').addEventListener('change', handleWallpaper);

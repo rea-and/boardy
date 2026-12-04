@@ -821,3 +821,16 @@
 [data-theme=light] .count.over-limit,[data-theme=paper] .count.over-limit,[data-theme=mint] .count.over-limit{color:#b3321f}
 .list-limit-hint{margin-top:6px}
 #list-limit-value{max-width:140px}
+
+/* More wallpapers and the "Match system" theme */
+.wallpaper-forest{background:#16352b}
+.wallpaper-ocean{background:#12344a}
+.wallpaper-plum{background:#3a2440}
+.wallpaper-graphite{background:#262b33}
+.settings-grid.wallpaper-grid{grid-template-columns:repeat(4,1fr)}
+.wallpaper-grid .wallpaper-choice{min-height:0}
+.wallpaper-grid .wallpaper-swatch{height:44px}
+.wallpaper-grid .wallpaper-choice span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.theme-choice{color:var(--ink)}
+@media(max-width:520px){.settings-grid.wallpaper-grid{grid-template-columns:repeat(2,1fr)}}
+.theme-preview.system{background:linear-gradient(135deg,#0e1524 0 50%,#eef3f8 50% 100%)}
