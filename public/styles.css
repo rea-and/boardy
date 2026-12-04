@@ -785,3 +785,8 @@
 .comment-body--editing textarea{width:100%;min-height:70px;resize:vertical;font:inherit;font-size:12px;margin:4px 0 6px}
 .comment-edit-actions{display:flex;gap:6px}
 .comment-edit-actions .primary-btn,.comment-edit-actions .ghost-btn{flex:none;width:auto;padding:6px 10px;font-size:12px;min-height:0;cursor:pointer}
+
+/* Checklist: hide completed, turn an item into a card */
+.checklist-head-meta{display:inline-flex;align-items:center;gap:10px}
+.checklist-toggle-done{border:0;background:transparent;padding:0;color:var(--muted);font:inherit;letter-spacing:0;text-transform:none;font-size:11px;font-weight:600;cursor:pointer}
+.checklist-toggle-done:hover,.checklist-toggle-done:focus-visible{color:var(--ink);text-decoration:underline}
