@@ -861,3 +861,9 @@
 @media (pointer:coarse){.columns .card[draggable="true"]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}}
 .touch-drag-ghost{position:fixed;left:0;top:0;z-index:1000;pointer-events:none;margin:0;opacity:.95;box-shadow:0 18px 40px rgba(0,0,0,.45);transition:none}
 body.is-touch-dragging{-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+
+/* Stacked toasts */
+.toast-stack{position:fixed;z-index:60;left:50%;bottom:24px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;width:max-content;max-width:calc(100vw - 32px)}
+.toast-stack .toast{position:static;left:auto;bottom:auto;transform:translateY(16px);max-width:100%}
+.toast-stack .toast.show{transform:translateY(0);pointer-events:auto}
+.toast-stack .toast.is-leaving{opacity:0;transform:translateY(8px)}
