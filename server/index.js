@@ -179,7 +179,7 @@ function publicBoardView(board) {
     lists: (Array.isArray(board.lists) ? board.lists : []).filter(list => list && typeof list === 'object').map(list => ({
       id: list.id,
       title: String(list.title || '').slice(0, 160),
-      cards: (Array.isArray(list.cards) ? list.cards : []).filter(card => card && typeof card === 'object').map(card => ({
+      cards: (Array.isArray(list.cards) ? list.cards : []).filter(card => card && typeof card === 'object' && !card.archived).map(card => ({
         id: card.id,
         title: String(card.title || '').slice(0, 300),
         description: String(card.description || '').slice(0, 20_000),

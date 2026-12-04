@@ -622,3 +622,8 @@
 .list-move-form{display:flex;gap:8px}
 .list-move-form select{flex:1;min-width:0}
 .list-move-form .secondary-btn{white-space:nowrap;cursor:pointer}
+
+/* Archived cards */
+.archived-card-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px;padding:10px 12px;border:1px solid rgba(240,186,65,.35);border-radius:9px;background:rgba(240,186,65,.1);color:var(--ink);font-size:13px}
+.archived-card-banner .secondary-btn{cursor:pointer;padding:7px 11px;font-size:12px}
+.board-toolbar .archived-count{margin-left:2px}

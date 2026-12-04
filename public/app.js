@@ -172,7 +172,9 @@ function currentBoard() { return state.boards.find(board => board.id === state.b
 function boardRole(board = currentBoard()) { return board?.accessRole || 'owner'; }
 function canEditBoard(board = currentBoard()) { return boardRole(board) !== 'viewer'; }
 function canManageBoard(board = currentBoard()) { return boardRole(board) === 'owner'; }
-function allCards(board = currentBoard()) { return (board && board.lists || []).flatMap(list => list.cards.map(card => ({ card, list }))); }
+const liveCards = list => (list.cards || []).filter(card => !card.archived);
+function allCards(board = currentBoard()) { return (board && board.lists || []).flatMap(list => liveCards(list).map(card => ({ card, list }))); }
+function archivedCards(board = currentBoard()) { return (board && board.lists || []).flatMap(list => (list.cards || []).filter(card => card.archived).map(card => ({ card, list }))); }
 function moveCard(cardId, fromListId, toListId, targetCardId = null, placeAfter = false) {
   const board = currentBoard();
   if (!canEditBoard(board)) return false;
@@ -394,7 +396,7 @@ function renderPublicCard(card) {
   return '<article class="public-card"><div class="public-card-head"><h3>' + esc(card.title) + '</h3>' + (card.due ? '<span class="public-card-due">◷ ' + esc(formatDate(card.due)) + '</span>' : '') + '</div>' + (labels ? '<div class="labels">' + labels + '</div>' : '') + (card.description ? '<div class="public-card-description">' + linkify(card.description) + '</div>' : '') + (checklistMarkup || '') + (attachments ? '<div class="public-card-section"><strong>Attachments</strong><div class="public-attachments">' + attachments + '</div></div>' : '') + (comments ? '<div class="public-card-section"><strong>Activity</strong>' + comments + '</div>' : '') + '</article>';
 }
 function renderPublicBoard(board) {
-  const lists = (board.lists || []).map(list => '<section class="public-column"><header><h2>' + esc(list.title) + '</h2><span>' + (list.cards || []).length + '</span></header>' + ((list.cards || []).length ? list.cards.map(renderPublicCard).join('') : '<div class="public-empty">Nothing here yet</div>') + '</section>').join('');
+  const lists = (board.lists || []).map(list => '<section class="public-column"><header><h2>' + esc(list.title) + '</h2><span>' + liveCards(list).length + '</span></header>' + (liveCards(list).length ? liveCards(list).map(renderPublicCard).join('') : '<div class="public-empty">Nothing here yet</div>') + '</section>').join('');
   const description = board.description ? '<p class="public-board-description">' + linkify(board.description) + '</p>' : '';
   $('#app').innerHTML = '<div class="public-shell"><header class="public-topbar"><a class="public-brand" href="' + esc(workspaceUrl()) + '"><span class="brand-mark"><span></span><span></span></span><span>Boardy</span></a><span class="public-readonly">Read-only public board</span></header><main class="public-board"><section class="public-board-head"><div><div class="public-title-line"><span class="public-board-color" style="background:' + esc(safePublicColor(board.color)) + '"></span><h1>' + esc(board.title) + '</h1></div>' + description + '</div><span class="public-access-note">Anyone with this link can view this board</span></section><div class="public-columns">' + lists + '</div></main></div>';
   const shell = $('.public-shell');
@@ -453,6 +455,8 @@ function renderApp() {
   if (archivedCount) $('#board-nav')?.insertAdjacentHTML('afterend', '<button class="nav-item archived-nav" data-action="archived-boards" title="Archived boards"><span>▣</span> Archived boards <small class="archived-count">' + archivedCount + '</small></button>');
   applyBoardBackground(board);
   $('.board-toolbar [data-action="settings"]')?.setAttribute('data-action', 'board-settings');
+  const archivedCardCount = archivedCards(board).length;
+  if (archivedCardCount) $('.board-toolbar .board-meta')?.insertAdjacentHTML('beforebegin', '<button class="toolbar-btn" data-action="archived-cards">▣ Archived cards <small class="archived-count">' + archivedCardCount + '</small></button>');
   syncBoardAccessUI(board);
   if (isOverview()) renderOverviewShell();
   $('#search').addEventListener('input', event => { state.query = event.target.value; $('#search-clear').classList.toggle('hidden', !state.query); renderBoardOnly(); });
@@ -465,7 +469,7 @@ function overviewCards() {
   const search = state.query.toLowerCase().trim();
   return state.boards.filter(board => !board.archived).map(board => ({
     board,
-    items: (board.lists || []).flatMap(list => (list.cards || []).map(card => ({ card, list })))
+    items: (board.lists || []).flatMap(list => liveCards(list).map(card => ({ card, list })))
       .filter(({ card }) => (state.view !== 'starred' || card.starred) && (!state.onlyDue || isDueSoon(card.due)) && (!search || searchableCard(card).includes(search)))
   })).filter(group => group.items.length);
 }
@@ -510,7 +514,7 @@ function renderColumns(board) {
   const filtering = Boolean(search || state.onlyDue || state.onlyStarred);
   const editable = canEditBoard(board);
   return (board.lists || []).map((list, listIndex) => {
-    const cards = list.cards.filter(card => (!search || searchableCard(card).includes(search)) && (!state.onlyDue || isDueSoon(card.due)) && (!state.onlyStarred || card.starred));
+    const cards = liveCards(list).filter(card => (!search || searchableCard(card).includes(search)) && (!state.onlyDue || isDueSoon(card.due)) && (!state.onlyStarred || card.starred));
     const title = editable ? '<button class="column-title" data-action="rename-list" data-id="' + esc(list.id) + '" title="Rename list" aria-label="Rename ' + esc(list.title) + '">' + esc(list.title) + '</button>' : '<span class="column-title-text">' + esc(list.title) + '</span>';
     const controls = editable
       ? [
@@ -546,7 +550,8 @@ function renderColumns(board) {
 }
 function renderCard(card, list) {
   const editable = canEditBoard();
-  const cardIndex = list.cards.findIndex(item => item.id === card.id);
+  const visibleCards = liveCards(list);
+  const cardIndex = visibleCards.findIndex(item => item.id === card.id);
   const listIndex = currentBoard().lists.findIndex(item => item.id === list.id);
   const done = (card.checklist || []).filter(item => item.done).length;
   const total = (card.checklist || []).length;
@@ -586,7 +591,7 @@ function renderCard(card, list) {
         '<div class="card-move-controls" aria-label="Move card">',
         '<button data-action="move-card-left" data-id="' + esc(card.id) + '" data-list="' + esc(list.id) + '" aria-label="Move card to previous list" title="Previous list" ' + (listIndex === 0 ? 'disabled' : '') + '>←</button>',
         '<button data-action="move-card-up" data-id="' + esc(card.id) + '" data-list="' + esc(list.id) + '" aria-label="Move card up" title="Move up" ' + (cardIndex === 0 ? 'disabled' : '') + '>↑</button>',
-        '<button data-action="move-card-down" data-id="' + esc(card.id) + '" data-list="' + esc(list.id) + '" aria-label="Move card down" title="Move down" ' + (cardIndex === list.cards.length - 1 ? 'disabled' : '') + '>↓</button>',
+        '<button data-action="move-card-down" data-id="' + esc(card.id) + '" data-list="' + esc(list.id) + '" aria-label="Move card down" title="Move down" ' + (cardIndex === visibleCards.length - 1 ? 'disabled' : '') + '>↓</button>',
         '<button data-action="move-card-right" data-id="' + esc(card.id) + '" data-list="' + esc(list.id) + '" aria-label="Move card to next list" title="Next list" ' + (listIndex === currentBoard().lists.length - 1 ? 'disabled' : '') + '>→</button>',
         '</div>'
       ].join('')
@@ -777,12 +782,30 @@ async function updatePublicShare(enabled) {
     notify(error.message);
   }
 }
+function renderArchivedCardsModal() {
+  const board = currentBoard();
+  const editable = canEditBoard(board);
+  const items = archivedCards(board);
+  const rows = items.length ? items.map(({ card, list }) => '<div class="archived-board-row"><div><strong>' + esc(card.title) + '</strong><span>From ' + esc(list.title) + '</span></div><div class="archived-board-actions"><button class="ghost-btn" data-action="open-card" data-id="' + esc(card.id) + '" data-list="' + esc(list.id) + '">Open</button>' + (editable ? '<button class="secondary-btn" data-action="restore-card" data-id="' + esc(card.id) + '" data-list="' + esc(list.id) + '">Restore</button>' : '') + '</div></div>').join('') : '<div class="empty"><strong>No archived cards</strong><span>Archived cards will appear here.</span></div>';
+  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>Archived cards</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p class="modal-hint">Archived cards are hidden from the board, search and filters. Restore a card to return it to its list.</p><div class="archived-board-list">' + rows + '</div></div></div></div>';
+}
+function setCardArchived(boardId, listId, cardId, archived) {
+  const liveBoard = state.boards.find(item => item.id === boardId);
+  const liveList = liveBoard?.lists.find(item => item.id === listId);
+  const liveCard = liveList?.cards.find(item => item.id === cardId);
+  if (!liveCard) { notify('That card no longer exists'); return false; }
+  if (archived) liveCard.archived = true; else delete liveCard.archived;
+  persist();
+  if (state.view === 'board' && liveBoard.id === currentBoard()?.id) renderApp(); else renderBoardOnly();
+  if (modal) renderModal();
+  return true;
+}
 function renderListMenuModal() {
   const board = currentBoard();
   const list = board.lists.find(item => item.id === modal.listId);
   if (!list) { modal = null; return renderModal(); }
   const others = board.lists.filter(item => item.id !== list.id);
-  const count = list.cards.length;
+  const count = liveCards(list).length;
   const moveSection = count && others.length
     ? '<div class="modal-label">Move all cards</div><form class="list-move-form" id="list-move-form"><select class="inline-input" id="list-move-target" aria-label="Destination list">' + others.map(item => '<option value="' + esc(item.id) + '">' + esc(item.title) + '</option>').join('') + '</select><button type="submit" class="secondary-btn">Move ' + count + (count === 1 ? ' card' : ' cards') + '</button></form>'
     : '';
@@ -791,8 +814,10 @@ function renderListMenuModal() {
     event.preventDefault();
     const destination = board.lists.find(item => item.id === $('#list-move-target').value);
     if (!destination) return;
-    const moved = list.cards.length;
-    destination.cards.push(...list.cards.splice(0));
+    const moving = liveCards(list);
+    list.cards = list.cards.filter(card => card.archived);
+    destination.cards.push(...moving);
+    const moved = moving.length;
     modal = null;
     persist(); renderModal(); renderBoardOnly();
     notify(moved + (moved === 1 ? ' card' : ' cards') + ' moved to ' + destination.title);
@@ -965,6 +990,7 @@ function renderModal() {
   if (modal.type === 'confirm') { renderConfirmModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'share') { renderShareModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'shortcuts') { renderShortcutsModal(); finishModalRender(previousModel, focusRef); return; }
+  if (modal.type === 'archived-cards') { renderArchivedCardsModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'list-menu') { renderListMenuModal(); finishModalRender(previousModel, focusRef); return; }
   const board = currentBoard();
   const selected = selectedCard(); const card = selected.card; const list = selected.list;
@@ -986,7 +1012,7 @@ function renderModal() {
   const comments = (card.comments || []).map(comment => '<div class=\"comment\"><span class=\"avatar\">' + esc(initials(comment.author)) + '</span><div class=\"comment-body\"><b>' + esc(comment.author) + '</b>' + linkify(comment.text) + '<time>' + formatDate(comment.time) + '</time></div></div>').join('');
   const availableMembers = board.members && board.members.length ? board.members : [{ id: 'member_you', name: state.user.name, initials: state.user.avatar || initials(state.user.name), color: '#17b897' }];
   const memberPicker = modal.memberPicker ? '<div class=\"member-picker\"><div class=\"member-picker-title\">People on this board</div>' + availableMembers.map(member => { const selected = (card.members || []).includes(member.id); return '<button class=\"member-option ' + (selected ? 'selected' : '') + '\" data-action=\"toggle-member\" data-member-id=\"' + esc(member.id) + '\" aria-pressed=\"' + selected + '\"><span class=\"member-avatar\" style=\"background:' + safePublicColor(member.color) + '\">' + esc(member.initials || initials(member.name)) + '</span><span>' + esc(member.name) + '</span><span class=\"member-check\">' + (selected ? '✓' : '') + '</span></button>'; }).join('') + '</div>' : '';
-  root.innerHTML = '<div class=\"modal-layer\" data-action=\"close-modal\"><div class=\"modal modal--card\" data-stop><div class=\"modal-head\"><div style=\"flex:1\"><div class=\"modal-label\" style=\"margin-top:0\">' + esc(list.title) + '</div><input class=\"detail-input\" id=\"detail-title\" value=\"' + esc(card.title) + '\" /></div><button class=\"icon-btn close\" data-action=\"close-modal\" aria-label=\"Close\">×</button></div><div class=\"modal-body\"><div class=\"card-layout\"><div><div class=\"modal-label\">Description</div><textarea class=\"detail-input description-input\" id=\"detail-description\" placeholder=\"Add a description to your card...\">' + esc(card.description || '') + '</textarea><div class=\"modal-label\">Labels</div><div class=\"labels\" id=\"detail-labels\">' + labels + '<button class=\"ghost-btn\" style=\"padding:3px 5px;font-size:12px\" data-action=\"add-label\">＋ Add label</button></div><div class=\"modal-label checklist-head\"><span>Checklist</span><span style=\"color:var(--muted-2)\">' + done + '/' + (card.checklist || []).length + '</span></div><div>' + checks + '</div><div class=\"checklist-add\"><input class=\"inline-input\" id=\"check-item\" placeholder=\"Add an item\" /><button class=\"secondary-btn\" data-action=\"add-check\">Add</button></div><div class=\"modal-label\">Attachments</div><div class=\"attachment-grid\">' + attachments + '</div><label class=\"secondary-btn\" style=\"display:inline-flex;margin-top:10px;font-size:12px;cursor:pointer\">＋ Add attachment<input id=\"attachment-input\" type=\"file\" multiple hidden /></label><div class=\"comments\"><div class=\"modal-label\" style=\"margin-top:0\">Activity</div>' + comments + '<div class=\"comment-compose\"><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span><textarea class=\"field input\" id=\"comment-input\" placeholder=\"Write a comment... (⌘ Enter to post)\"></textarea><button class=\"primary-btn\" data-action=\"add-comment\">Post</button></div></div></div><aside class=\"detail-side\"><div class=\"modal-label\" style=\"margin-top:0\">Add to card</div><button class=\"side-action\" data-action=\"set-due\">◷ ' + (card.due ? 'Due ' + formatDate(card.due) : 'Due date') + '</button>' + (card.due ? '<button class=\"side-action compact-action\" data-action=\"clear-due\">Remove due date</button>' : '') + '<button class=\"side-action\" data-action=\"add-label\">▰ Labels</button><button class=\"side-action\" data-action=\"add-member\">♙ Members</button>' + memberPicker + '<div class=\"modal-label\">Card actions</div><button class=\"side-action\" data-action=\"duplicate-card\">▣ Duplicate</button><button class=\"side-action\" data-action=\"delete-card\" style=\"color:#ff9e7a\">⌫ Delete card</button></aside></div></div></div></div>';
+  root.innerHTML = '<div class=\"modal-layer\" data-action=\"close-modal\"><div class=\"modal modal--card\" data-stop><div class=\"modal-head\"><div style=\"flex:1\"><div class=\"modal-label\" style=\"margin-top:0\">' + esc(list.title) + '</div><input class=\"detail-input\" id=\"detail-title\" value=\"' + esc(card.title) + '\" /></div><button class=\"icon-btn close\" data-action=\"close-modal\" aria-label=\"Close\">×</button></div><div class=\"modal-body\"><div class=\"card-layout\"><div><div class=\"modal-label\">Description</div><textarea class=\"detail-input description-input\" id=\"detail-description\" placeholder=\"Add a description to your card...\">' + esc(card.description || '') + '</textarea><div class=\"modal-label\">Labels</div><div class=\"labels\" id=\"detail-labels\">' + labels + '<button class=\"ghost-btn\" style=\"padding:3px 5px;font-size:12px\" data-action=\"add-label\">＋ Add label</button></div><div class=\"modal-label checklist-head\"><span>Checklist</span><span style=\"color:var(--muted-2)\">' + done + '/' + (card.checklist || []).length + '</span></div><div>' + checks + '</div><div class=\"checklist-add\"><input class=\"inline-input\" id=\"check-item\" placeholder=\"Add an item\" /><button class=\"secondary-btn\" data-action=\"add-check\">Add</button></div><div class=\"modal-label\">Attachments</div><div class=\"attachment-grid\">' + attachments + '</div><label class=\"secondary-btn\" style=\"display:inline-flex;margin-top:10px;font-size:12px;cursor:pointer\">＋ Add attachment<input id=\"attachment-input\" type=\"file\" multiple hidden /></label><div class=\"comments\"><div class=\"modal-label\" style=\"margin-top:0\">Activity</div>' + comments + '<div class=\"comment-compose\"><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span><textarea class=\"field input\" id=\"comment-input\" placeholder=\"Write a comment... (⌘ Enter to post)\"></textarea><button class=\"primary-btn\" data-action=\"add-comment\">Post</button></div></div></div><aside class=\"detail-side\"><div class=\"modal-label\" style=\"margin-top:0\">Add to card</div><button class=\"side-action\" data-action=\"set-due\">◷ ' + (card.due ? 'Due ' + formatDate(card.due) : 'Due date') + '</button>' + (card.due ? '<button class=\"side-action compact-action\" data-action=\"clear-due\">Remove due date</button>' : '') + '<button class=\"side-action\" data-action=\"add-label\">▰ Labels</button><button class=\"side-action\" data-action=\"add-member\">♙ Members</button>' + memberPicker + '<div class=\"modal-label\">Card actions</div><button class=\"side-action\" data-action=\"duplicate-card\">▣ Duplicate</button><button class=\"side-action\" data-action=\"' + (card.archived ? 'restore-card' : 'archive-card') + '\">' + (card.archived ? '↺ Restore card' : '⇩ Archive card') + '</button><button class=\"side-action\" data-action=\"delete-card\" style=\"color:#ff9e7a\">⌫ Delete card</button></aside></div></div></div></div>';
   if (!canEditBoard(board)) {
     root.classList.add('card-modal-read-only');
     $('#detail-title', root).readOnly = true;
@@ -999,6 +1025,7 @@ function renderModal() {
   const closeButton = $('.modal-head .close', root);
   closeButton?.insertAdjacentHTML('beforebegin', '<span class="card-save-status" role="status" aria-live="polite">' + esc(cardSaveStatus) + '</span>');
   setCardSaveStatus(cardSaveStatus);
+  if (card.archived) $('.modal-body', root)?.insertAdjacentHTML('afterbegin', '<div class="archived-card-banner"><span>This card is archived and hidden from the board.</span>' + (canEditBoard(board) ? '<button class="secondary-btn" data-action="restore-card">Restore</button>' : '') + '</div>');
   const commentComposer = $('.comment-compose', root);
   if (commentComposer) commentComposer.innerHTML = '<span class="avatar">' + esc(state.user.avatar || initials(state.user.name)) + '</span><div class="comment-editor"><textarea id="comment-input" placeholder="Write a comment..." aria-label="Write a comment"></textarea><div class="comment-editor-footer"><span class="comment-hint">⌘ Enter to post</span><button class="primary-btn comment-submit" data-action="add-comment">Post <kbd>⌘↵</kbd></button></div></div>';
   const descriptionLinks = extractUrls(card.description);
@@ -1116,8 +1143,10 @@ function handleAction(action, target) {
   const board = currentBoard();
   if (!board) return;
   if (!canManageBoard(board) && ['board-settings', 'change-board-color', 'rename-board', 'edit-board-description', 'toggle-star', 'archive-board', 'delete-board', 'share', 'invite', 'clear-board-background'].includes(action)) return notify('Only the board owner can do that');
-  if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'list-menu', 'delete-list', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'add-label', 'remove-label', 'set-due', 'clear-due', 'add-member', 'toggle-member', 'duplicate-card', 'delete-card', 'remove-attachment', 'add-comment'].includes(action)) return;
-  if (action === 'open-card') return openCard(target.dataset.id, target.dataset.list);
+  if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'list-menu', 'delete-list', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'add-label', 'remove-label', 'set-due', 'clear-due', 'add-member', 'toggle-member', 'duplicate-card', 'delete-card', 'archive-card', 'restore-card', 'remove-attachment', 'add-comment'].includes(action)) return;
+  if (action === 'open-card') { const returnTo = modal?.type === 'archived-cards' ? modal : null; openCard(target.dataset.id, target.dataset.list); if (returnTo) modal.previousModal = returnTo; return; }
+  if (action === 'archived-cards') { modal = { type: 'archived-cards' }; return renderModal(); }
+  if (action === 'restore-card' && target.dataset.id) { if (setCardArchived(board.id, target.dataset.list, target.dataset.id, false)) notify('Card restored'); return; }
   if (action === 'open-overview-card') {
     const cardBoard = state.boards.find(item => item.id === target.dataset.board && !item.archived);
     if (!cardBoard) return;
@@ -1128,11 +1157,12 @@ function handleAction(action, target) {
   if (action.startsWith('move-card-')) {
     const listIndex = board.lists.findIndex(list => list.id === target.dataset.list);
     const list = board.lists[listIndex];
-    const cardIndex = list?.cards.findIndex(card => card.id === target.dataset.id) ?? -1;
+    const visibleCards = list ? liveCards(list) : [];
+    const cardIndex = visibleCards.findIndex(card => card.id === target.dataset.id);
     if (cardIndex < 0) return;
     const direction = action.slice('move-card-'.length);
     if (direction === 'up' || direction === 'down') {
-      const neighbor = list.cards[cardIndex + (direction === 'up' ? -1 : 1)];
+      const neighbor = visibleCards[cardIndex + (direction === 'up' ? -1 : 1)];
       if (neighbor && moveCard(target.dataset.id, list.id, list.id, neighbor.id, direction === 'down')) notify('Card order updated');
     } else {
       const destination = board.lists[listIndex + (direction === 'left' ? -1 : 1)];
@@ -1326,6 +1356,16 @@ function handleAction(action, target) {
       notify('Card restored');
     } });
   }
+  if (action === 'archive-card' || action === 'restore-card') {
+    const archiving = action === 'archive-card';
+    const boardId = board.id;
+    const listId = list.id;
+    const cardId = card.id;
+    if (archiving) modal = modal.previousModal || null;
+    if (!setCardArchived(boardId, listId, cardId, archiving)) return;
+    if (!archiving) return notify('Card restored');
+    return notify('Card archived', { actionLabel: 'Undo', onAction: () => { if (setCardArchived(boardId, listId, cardId, false)) notify('Card restored'); } });
+  }
   if (action === 'remove-attachment') { card.attachments.splice(Number(target.dataset.index), 1); persist(); renderModal(); renderBoardOnly(); }
   if (action === 'add-comment') { const input = $('#comment-input'); if (input.value.trim()) { card.comments = (card.comments || []).concat([{ author: state.user.name, text: input.value.trim(), time: new Date().toISOString() }]); persist(); renderModal(); } }
 }
@@ -1338,7 +1378,7 @@ document.addEventListener('click', event => {
   if (!target) return;
   if (target.dataset.action === 'close-modal' && event.target.closest('[data-stop]') && !event.target.classList.contains('close')) return;
   if (window.innerWidth <= 900 && sidebar?.classList.contains('open') && target.closest('#sidebar') && target.dataset.action !== 'toggle-sidebar') { sidebar.classList.remove('open'); $('[data-action="toggle-sidebar"]')?.setAttribute('aria-expanded', 'false'); }
-  if (!modal && ['open-card', 'open-overview-card', 'settings', 'board-settings', 'archived-boards', 'add-board', 'change-board-color', 'rename-board', 'edit-board-description', 'add-list', 'rename-list', 'list-menu', 'add-card-top', 'add-card', 'share', 'invite', 'shortcuts', 'delete-board'].includes(target.dataset.action)) dialogReturnFocus = target;
+  if (!modal && ['open-card', 'open-overview-card', 'settings', 'board-settings', 'archived-boards', 'add-board', 'change-board-color', 'rename-board', 'edit-board-description', 'add-list', 'rename-list', 'list-menu', 'archived-cards', 'add-card-top', 'add-card', 'share', 'invite', 'shortcuts', 'delete-board'].includes(target.dataset.action)) dialogReturnFocus = target;
   handleAction(target.dataset.action, target);
 });
 document.addEventListener('keydown', event => {

@@ -58,6 +58,14 @@ try {
   put = await call('/api/data', 'PUT', { boards: [stored], deletedBoardIds: ['board_new1'], theme: 'dark', wallpaper: 'aurora' });
   session = await call('/api/session');
   check('explicit deletion removes the board', !session.json.data.boards.some(item => item.id === 'board_new1') && put.json.conflicts.length === 0);
+  {
+    const shareBoard = (await call('/api/session')).json.data.boards[0];
+    shareBoard.lists[0].cards.push({ id: 'card_archived', title: 'Hidden archived card', archived: true });
+    await call('/api/data', 'PUT', { boards: [shareBoard], theme: 'dark', wallpaper: 'aurora' });
+    const share = await call('/api/board-public-share', 'POST', { boardId: shareBoard.id, enabled: true });
+    const pub = await call('/api/public-board/' + share.json.publicShare.token);
+    check('public board hides archived cards', pub.status === 200 && !pub.json.board.lists.some(list => list.cards.some(card => card.id === 'card_archived')));
+  }
   check('oversized body returns 413', (await call('/api/data', 'PUT', JSON.stringify({ boards: [], pad: 'x'.repeat(8_100_000) }))).status === 413);
   check('invalid JSON returns 400', (await call('/api/data', 'PUT', '{not json')).status === 400);
   check('malformed path returns 400', (await fetch(base + '/%E0%A4%A')).status === 400);
