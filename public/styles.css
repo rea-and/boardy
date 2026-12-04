@@ -683,3 +683,22 @@
 .filter-option .label-dot{width:11px;height:11px}
 .modal-form-footer [data-action="clear-board-filters"]{margin-right:auto;cursor:pointer}
 .modal-form-footer [data-action="clear-board-filters"]:disabled{opacity:.45;cursor:default}
+
+/* Due dates */
+.card-stat.due.complete,.public-card-due.complete{color:#4ac67a}
+.card-stat.due.soon{color:#f0ba41}
+.card-stat.due.complete{background:rgba(74,198,122,.12);border-radius:5px;padding:1px 5px}
+.card-stat.due.overdue{background:rgba(255,150,116,.12);border-radius:5px;padding:1px 5px}
+[data-theme=light] .card-stat.due.complete,[data-theme=paper] .card-stat.due.complete,[data-theme=mint] .card-stat.due.complete{color:#24723d}
+[data-theme=light] .card-stat.due.soon,[data-theme=paper] .card-stat.due.soon,[data-theme=mint] .card-stat.due.soon{color:#805b00}
+.due-complete{display:flex;align-items:center;gap:8px;cursor:pointer}
+.due-complete input{accent-color:var(--teal);width:15px;height:15px;margin:0}
+.due-complete.is-complete{color:#4ac67a}
+.due-fields{display:grid;grid-template-columns:1.4fr 1fr;gap:10px}
+.due-fields .optional{color:var(--muted-2);font-weight:400}
+.inline-input[type=time]{color-scheme:light}
+.due-quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.due-quick .ghost-btn{border:1px solid var(--line);border-radius:7px;padding:6px 10px;font-size:12px;cursor:pointer}
+.due-quick .ghost-btn:hover{color:var(--ink);border-color:var(--line-strong)}
+.modal-form-footer .due-remove{margin-right:auto;color:#ff9e7a;cursor:pointer}
+@media(max-width:520px){.due-fields{grid-template-columns:1fr}}

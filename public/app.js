@@ -25,8 +25,34 @@ const formatDate = value => value ? new Intl.DateTimeFormat(undefined, { month: 
 const isOverdue = value => value && new Date(value) < new Date();
 const isDueSoon = value => {
   if (!value) return false;
-  // Overdue cards stay in the "Due soon" filter until their due date is removed.
+  // Overdue cards stay in the "Due soon" filter until they are marked complete or the date is removed.
   return new Date(value).getTime() - Date.now() <= 7 * 86400000;
+};
+const cardDueSoon = card => Boolean(card.due) && !card.dueComplete && isDueSoon(card.due);
+const startOfDay = date => new Date(date.getFullYear(), date.getMonth(), date.getDate());
+// "Today", "Tomorrow", "In 3 days", "2 days ago", or a short date further out; with the time when one was set.
+function formatDue(card) {
+  const date = new Date(card.due);
+  if (Number.isNaN(date.getTime())) return '';
+  const days = Math.round((startOfDay(date) - startOfDay(new Date())) / 86400000);
+  const day = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days === -1 ? 'Yesterday' : days > 1 && days < 7 ? 'In ' + days + ' days' : days < -1 && days > -7 ? -days + ' days ago' : formatDate(card.due);
+  return card.dueHasTime ? day + ', ' + new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date) : day;
+}
+function fullDueDate(card) {
+  const date = new Date(card.due);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', ...(card.dueHasTime ? { hour: 'numeric', minute: '2-digit' } : {}) }).format(date);
+}
+function dueBadge(card, className = 'card-stat due') {
+  if (!card.due) return '';
+  const status = card.dueComplete ? 'complete' : isOverdue(card.due) ? 'overdue' : cardDueSoon(card) && new Date(card.due) - Date.now() < 86400000 ? 'soon' : '';
+  const label = status === 'complete' ? 'Complete' : status === 'overdue' ? 'Overdue' : 'Due';
+  return '<span class="' + className + ' ' + status + '" title="' + esc(label + ': ' + fullDueDate(card)) + '">' + (card.dueComplete ? '✓ ' : '◷ ') + esc(formatDue(card)) + '</span>';
+}
+const toLocalTimeInput = value => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
 };
 const toLocalDateInput = value => {
   const date = new Date(value);
@@ -480,7 +506,7 @@ function renderPublicCard(card) {
   const checklistMarkup = checklist.length ? '<div class="public-checklist"><div><strong>Checklist</strong><span>' + done + '/' + checklist.length + '</span></div>' + checklist.map(item => '<div class="public-check-item ' + (item.done ? 'done' : '') + '"><span>' + (item.done ? '✓' : '') + '</span>' + esc(item.text) + '</div>').join('') + '</div>' : '';
   const attachments = (card.attachments || []).filter(item => item.data || item.name).map(item => item.data && item.data.startsWith('data:image/') ? '<a class="public-attachment public-attachment-image" href="' + esc(item.data) + '" target="_blank" rel="noopener noreferrer"><img src="' + esc(item.data) + '" alt="' + esc(item.name) + '" /><span>' + esc(item.name) + '</span></a>' : '<div class="public-attachment"><span>⌕</span><span>' + esc(item.name) + '</span></div>').join('');
   const comments = (card.comments || []).map(comment => '<div class="public-comment"><div><strong>' + esc(comment.author) + '</strong><time>' + esc(formatDate(comment.time)) + '</time></div><p>' + linkify(comment.text) + '</p></div>').join('');
-  return '<article class="public-card"><div class="public-card-head"><h3>' + esc(card.title) + '</h3>' + (card.due ? '<span class="public-card-due">◷ ' + esc(formatDate(card.due)) + '</span>' : '') + '</div>' + (labels ? '<div class="labels">' + labels + '</div>' : '') + (card.description ? '<div class="public-card-description">' + linkify(card.description) + '</div>' : '') + (checklistMarkup || '') + (attachments ? '<div class="public-card-section"><strong>Attachments</strong><div class="public-attachments">' + attachments + '</div></div>' : '') + (comments ? '<div class="public-card-section"><strong>Activity</strong>' + comments + '</div>' : '') + '</article>';
+  return '<article class="public-card"><div class="public-card-head"><h3>' + esc(card.title) + '</h3>' + dueBadge(card, 'public-card-due') + '</div>' + (labels ? '<div class="labels">' + labels + '</div>' : '') + (card.description ? '<div class="public-card-description">' + linkify(card.description) + '</div>' : '') + (checklistMarkup || '') + (attachments ? '<div class="public-card-section"><strong>Attachments</strong><div class="public-attachments">' + attachments + '</div></div>' : '') + (comments ? '<div class="public-card-section"><strong>Activity</strong>' + comments + '</div>' : '') + '</article>';
 }
 function renderPublicBoard(board) {
   const lists = (board.lists || []).map(list => '<section class="public-column"><header><h2>' + esc(list.title) + '</h2><span>' + liveCards(list).length + '</span></header>' + (liveCards(list).length ? liveCards(list).map(renderPublicCard).join('') : '<div class="public-empty">Nothing here yet</div>') + '</section>').join('');
@@ -559,7 +585,7 @@ function overviewCards() {
   return state.boards.filter(board => !board.archived).map(board => ({
     board,
     items: (board.lists || []).flatMap(list => liveCards(list).map(card => ({ card, list })))
-      .filter(({ card }) => (state.view !== 'starred' || card.starred) && (!state.onlyDue || isDueSoon(card.due)) && (!state.onlyMine || isAssignedToMe(card, board)) && (!search || searchableCard(card).includes(search)))
+      .filter(({ card }) => (state.view !== 'starred' || card.starred) && (!state.onlyDue || cardDueSoon(card)) && (!state.onlyMine || isAssignedToMe(card, board)) && (!search || searchableCard(card).includes(search)))
   })).filter(group => group.items.length);
 }
 function renderOverviewRow(board, list, card) {
@@ -568,7 +594,7 @@ function renderOverviewRow(board, list, card) {
   const labels = (card.labels || []).map(label => '<span class="label ' + esc(label.color || '') + '">' + esc(label.name) + '</span>').join('');
   const meta = [
     '<span class="overview-list-name">' + esc(list.title) + '</span>',
-    card.due ? '<span class="card-stat due ' + (isOverdue(card.due) ? 'overdue' : '') + '">◷ ' + esc(formatDate(card.due)) + '</span>' : '',
+    dueBadge(card),
     total ? '<span class="card-stat">☑ ' + done + '/' + total + '</span>' : '',
     card.starred ? '<span class="card-stat overview-star" aria-label="Starred">★</span>' : ''
   ].join('');
@@ -603,7 +629,7 @@ function renderColumns(board) {
   const filtering = Boolean(search || state.onlyDue || state.onlyStarred || state.onlyMine || boardFilterCount());
   const editable = canEditBoard(board);
   return (board.lists || []).map((list, listIndex) => {
-    const cards = liveCards(list).filter(card => (!search || searchableCard(card).includes(search)) && (!state.onlyDue || isDueSoon(card.due)) && (!state.onlyStarred || card.starred) && cardMatchesBoardFilters(card, board));
+    const cards = liveCards(list).filter(card => (!search || searchableCard(card).includes(search)) && (!state.onlyDue || cardDueSoon(card)) && (!state.onlyStarred || card.starred) && cardMatchesBoardFilters(card, board));
     const title = editable ? '<button class="column-title" data-action="rename-list" data-id="' + esc(list.id) + '" title="Rename list" aria-label="Rename ' + esc(list.title) + '">' + esc(list.title) + '</button>' : '<span class="column-title-text">' + esc(list.title) + '</span>';
     const controls = editable
       ? [
@@ -658,7 +684,7 @@ function renderCard(card, list) {
     ).join('') + '</div>'
     : '';
   const dueDate = card.due
-    ? '<span class="card-stat due ' + (isOverdue(card.due) ? 'overdue' : '') + '">◷ ' + formatDate(card.due) + '</span>'
+    ? dueBadge(card)
     : '';
   const checklistProgress = total
     ? '<span class="card-stat progress"><span class="progress-bar"><i style="width:' + Math.round(done / total * 100) + '%"></i></span>' + done + '/' + total + '</span>'
@@ -1017,6 +1043,36 @@ function renderBoardFiltersModal() {
   const memberRows = members.length ? members.map(member => { const on = state.memberFilter.includes(member.id); return '<button class="filter-option ' + (on ? 'selected' : '') + '" data-action="toggle-member-filter" data-member-id="' + esc(member.id) + '" aria-pressed="' + on + '"><span class="member-avatar" style="background:' + safePublicColor(member.color) + '">' + esc(member.initials || initials(member.name)) + '</span><span>' + esc(member.name) + '</span><span class="member-check">' + (on ? '✓' : '') + '</span></button>'; }).join('') : '<p class="modal-hint">No members on this board yet.</p>';
   $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>Filter cards</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p class="modal-hint">Show cards that have at least one of the selected labels. When you also pick members, cards must be assigned to at least one of them.</p><div class="modal-label">Labels</div><div class="filter-options">' + labelRows + '</div><div class="modal-label">Members</div><div class="filter-options">' + memberRows + '</div></div><div class="modal-form-footer"><button class="ghost-btn" data-action="clear-board-filters" ' + (boardFilterCount() ? '' : 'disabled') + '>Clear filters</button><button class="primary-btn close" data-action="close-modal">Done</button></div></div></div>';
 }
+function renderDueModal() {
+  const cardModal = modal.previousModal;
+  const card = currentBoard().lists.find(list => list.id === cardModal?.listId)?.cards.find(item => item.id === cardModal?.cardId);
+  if (!card) { modal = null; return renderModal(); }
+  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>Due date</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><form class="modal-form" id="due-form"><div class="modal-body"><div class="due-fields"><div class="field"><label for="due-date">Date</label><input class="inline-input" id="due-date" type="date" required value="' + esc(card.due ? toLocalDateInput(card.due) : '') + '" /></div><div class="field"><label for="due-time">Time <span class="optional">(optional)</span></label><input class="inline-input" id="due-time" type="time" value="' + esc(card.due && card.dueHasTime ? toLocalTimeInput(card.due) : '') + '" /></div></div><div class="due-quick"><button type="button" class="ghost-btn" data-due-offset="0">Today</button><button type="button" class="ghost-btn" data-due-offset="1">Tomorrow</button><button type="button" class="ghost-btn" data-due-offset="7">In a week</button></div></div><div class="modal-form-footer">' + (card.due ? '<button type="button" class="ghost-btn due-remove" id="due-remove">Remove</button>' : '') + '<button type="button" class="ghost-btn close" data-action="close-modal">Cancel</button><button type="submit" class="primary-btn">Save</button></div></form></div></div>';
+  $('#modal-root').querySelectorAll('[data-due-offset]').forEach(button => button.addEventListener('click', () => {
+    const date = new Date();
+    date.setDate(date.getDate() + Number(button.dataset.dueOffset));
+    $('#due-date').value = toLocalDateInput(date);
+  }));
+  $('#due-remove')?.addEventListener('click', () => {
+    card.due = '';
+    delete card.dueHasTime;
+    delete card.dueComplete;
+    modal = modal.previousModal;
+    persist(); renderModal(); renderBoardOnly(); notify('Due date removed');
+  });
+  $('#due-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const date = $('#due-date').value;
+    if (!date) return;
+    const time = $('#due-time').value;
+    const value = new Date(date + 'T' + (time || '17:00') + ':00');
+    if (Number.isNaN(value.getTime())) return notify('Choose a valid date');
+    card.due = value.toISOString();
+    if (time) card.dueHasTime = true; else delete card.dueHasTime;
+    modal = modal.previousModal;
+    persist(); renderModal(); renderBoardOnly(); notify('Due date saved');
+  });
+}
 function renderListMenuModal() {
   const board = currentBoard();
   const list = board.lists.find(item => item.id === modal.listId);
@@ -1210,6 +1266,7 @@ function renderModal() {
   if (modal.type === 'archived-cards') { renderArchivedCardsModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'account') { renderAccountModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'board-filters') { renderBoardFiltersModal(); finishModalRender(previousModel, focusRef); return; }
+  if (modal.type === 'due') { renderDueModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'list-menu') { renderListMenuModal(); finishModalRender(previousModel, focusRef); return; }
   const board = currentBoard();
   const selected = selectedCard(); const card = selected.card; const list = selected.list;
@@ -1231,7 +1288,7 @@ function renderModal() {
   const comments = (card.comments || []).map(comment => '<div class=\"comment\"><span class=\"avatar\">' + esc(initials(comment.author)) + '</span><div class=\"comment-body\"><b>' + esc(comment.author) + '</b>' + linkify(comment.text) + '<time>' + formatDate(comment.time) + '</time></div></div>').join('');
   const availableMembers = board.members && board.members.length ? board.members : [{ id: 'member_you', name: state.user.name, initials: state.user.avatar || initials(state.user.name), color: '#17b897' }];
   const memberPicker = modal.memberPicker ? '<div class=\"member-picker\"><div class=\"member-picker-title\">People on this board</div>' + availableMembers.map(member => { const selected = (card.members || []).includes(member.id); return '<button class=\"member-option ' + (selected ? 'selected' : '') + '\" data-action=\"toggle-member\" data-member-id=\"' + esc(member.id) + '\" aria-pressed=\"' + selected + '\"><span class=\"member-avatar\" style=\"background:' + safePublicColor(member.color) + '\">' + esc(member.initials || initials(member.name)) + '</span><span>' + esc(member.name) + '</span><span class=\"member-check\">' + (selected ? '✓' : '') + '</span></button>'; }).join('') + '</div>' : '';
-  root.innerHTML = '<div class=\"modal-layer\" data-action=\"close-modal\"><div class=\"modal modal--card\" data-stop><div class=\"modal-head\"><div style=\"flex:1\"><div class=\"modal-label\" style=\"margin-top:0\">' + esc(list.title) + '</div><input class=\"detail-input\" id=\"detail-title\" value=\"' + esc(card.title) + '\" /></div><button class=\"icon-btn close\" data-action=\"close-modal\" aria-label=\"Close\">×</button></div><div class=\"modal-body\"><div class=\"card-layout\"><div><div class=\"modal-label\">Description</div><textarea class=\"detail-input description-input\" id=\"detail-description\" placeholder=\"Add a description to your card...\">' + esc(card.description || '') + '</textarea><div class=\"modal-label\">Labels</div><div class=\"labels\" id=\"detail-labels\">' + labels + '<button class=\"ghost-btn\" style=\"padding:3px 5px;font-size:12px\" data-action=\"add-label\">＋ Add label</button></div><div class=\"modal-label checklist-head\"><span>Checklist</span><span style=\"color:var(--muted-2)\">' + done + '/' + (card.checklist || []).length + '</span></div><div>' + checks + '</div><div class=\"checklist-add\"><input class=\"inline-input\" id=\"check-item\" placeholder=\"Add an item\" /><button class=\"secondary-btn\" data-action=\"add-check\">Add</button></div><div class=\"modal-label\">Attachments</div><div class=\"attachment-grid\">' + attachments + '</div><label class=\"secondary-btn\" style=\"display:inline-flex;margin-top:10px;font-size:12px;cursor:pointer\">＋ Add attachment<input id=\"attachment-input\" type=\"file\" multiple hidden /></label><div class=\"comments\"><div class=\"modal-label\" style=\"margin-top:0\">Activity</div>' + comments + '<div class=\"comment-compose\"><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span><textarea class=\"field input\" id=\"comment-input\" placeholder=\"Write a comment... (⌘ Enter to post)\"></textarea><button class=\"primary-btn\" data-action=\"add-comment\">Post</button></div></div></div><aside class=\"detail-side\"><div class=\"modal-label\" style=\"margin-top:0\">Add to card</div><button class=\"side-action\" data-action=\"set-due\">◷ ' + (card.due ? 'Due ' + formatDate(card.due) : 'Due date') + '</button>' + (card.due ? '<button class=\"side-action compact-action\" data-action=\"clear-due\">Remove due date</button>' : '') + '<button class=\"side-action\" data-action=\"add-label\">▰ Labels</button><button class=\"side-action\" data-action=\"add-member\">♙ Members</button>' + memberPicker + '<div class=\"modal-label\">Card actions</div><button class=\"side-action\" data-action=\"duplicate-card\">▣ Duplicate</button><button class=\"side-action\" data-action=\"' + (card.archived ? 'restore-card' : 'archive-card') + '\">' + (card.archived ? '↺ Restore card' : '⇩ Archive card') + '</button><button class=\"side-action\" data-action=\"delete-card\" style=\"color:#ff9e7a\">⌫ Delete card</button></aside></div></div></div></div>';
+  root.innerHTML = '<div class=\"modal-layer\" data-action=\"close-modal\"><div class=\"modal modal--card\" data-stop><div class=\"modal-head\"><div style=\"flex:1\"><div class=\"modal-label\" style=\"margin-top:0\">' + esc(list.title) + '</div><input class=\"detail-input\" id=\"detail-title\" value=\"' + esc(card.title) + '\" /></div><button class=\"icon-btn close\" data-action=\"close-modal\" aria-label=\"Close\">×</button></div><div class=\"modal-body\"><div class=\"card-layout\"><div><div class=\"modal-label\">Description</div><textarea class=\"detail-input description-input\" id=\"detail-description\" placeholder=\"Add a description to your card...\">' + esc(card.description || '') + '</textarea><div class=\"modal-label\">Labels</div><div class=\"labels\" id=\"detail-labels\">' + labels + '<button class=\"ghost-btn\" style=\"padding:3px 5px;font-size:12px\" data-action=\"add-label\">＋ Add label</button></div><div class=\"modal-label checklist-head\"><span>Checklist</span><span style=\"color:var(--muted-2)\">' + done + '/' + (card.checklist || []).length + '</span></div><div>' + checks + '</div><div class=\"checklist-add\"><input class=\"inline-input\" id=\"check-item\" placeholder=\"Add an item\" /><button class=\"secondary-btn\" data-action=\"add-check\">Add</button></div><div class=\"modal-label\">Attachments</div><div class=\"attachment-grid\">' + attachments + '</div><label class=\"secondary-btn\" style=\"display:inline-flex;margin-top:10px;font-size:12px;cursor:pointer\">＋ Add attachment<input id=\"attachment-input\" type=\"file\" multiple hidden /></label><div class=\"comments\"><div class=\"modal-label\" style=\"margin-top:0\">Activity</div>' + comments + '<div class=\"comment-compose\"><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span><textarea class=\"field input\" id=\"comment-input\" placeholder=\"Write a comment... (⌘ Enter to post)\"></textarea><button class=\"primary-btn\" data-action=\"add-comment\">Post</button></div></div></div><aside class=\"detail-side\"><div class=\"modal-label\" style=\"margin-top:0\">Add to card</div><button class=\"side-action\" data-action=\"set-due\">◷ ' + (card.due ? 'Due ' + esc(formatDue(card)) : 'Due date') + '</button>' + (card.due ? '<label class=\"side-action due-complete ' + (card.dueComplete ? 'is-complete' : '') + '\"><input type=\"checkbox\" data-action=\"toggle-due-complete\" ' + (card.dueComplete ? 'checked' : '') + ' /> ' + (card.dueComplete ? 'Completed' : 'Mark complete') + '</label>' : '') + '<button class=\"side-action\" data-action=\"add-label\">▰ Labels</button><button class=\"side-action\" data-action=\"add-member\">♙ Members</button>' + memberPicker + '<div class=\"modal-label\">Card actions</div><button class=\"side-action\" data-action=\"duplicate-card\">▣ Duplicate</button><button class=\"side-action\" data-action=\"' + (card.archived ? 'restore-card' : 'archive-card') + '\">' + (card.archived ? '↺ Restore card' : '⇩ Archive card') + '</button><button class=\"side-action\" data-action=\"delete-card\" style=\"color:#ff9e7a\">⌫ Delete card</button></aside></div></div></div></div>';
   if (!canEditBoard(board)) {
     root.classList.add('card-modal-read-only');
     $('#detail-title', root).readOnly = true;
@@ -1363,7 +1420,7 @@ function handleAction(action, target) {
   const board = currentBoard();
   if (!board) return;
   if (!canManageBoard(board) && ['board-settings', 'change-board-color', 'rename-board', 'edit-board-description', 'toggle-star', 'archive-board', 'delete-board', 'invite', 'clear-board-background'].includes(action)) return notify('Only the board owner can do that');
-  if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'list-menu', 'delete-list', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'add-label', 'remove-label', 'composer-submit', 'composer-cancel', 'composer-paste-split', 'composer-paste-join', 'set-due', 'clear-due', 'add-member', 'toggle-member', 'duplicate-card', 'delete-card', 'archive-card', 'restore-card', 'remove-attachment', 'add-comment'].includes(action)) return;
+  if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'list-menu', 'delete-list', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'add-label', 'remove-label', 'composer-submit', 'composer-cancel', 'composer-paste-split', 'composer-paste-join', 'set-due', 'clear-due', 'toggle-due-complete', 'add-member', 'toggle-member', 'duplicate-card', 'delete-card', 'archive-card', 'restore-card', 'remove-attachment', 'add-comment'].includes(action)) return;
   if (action === 'open-card') { const returnTo = modal?.type === 'archived-cards' ? modal : null; openCard(target.dataset.id, target.dataset.list); if (returnTo) modal.previousModal = returnTo; return; }
   if (action === 'archived-cards') { modal = { type: 'archived-cards' }; return renderModal(); }
   if (action === 'restore-card' && target.dataset.id) { if (setCardArchived(board.id, target.dataset.list, target.dataset.id, false)) notify('Card restored'); return; }
@@ -1597,8 +1654,9 @@ function handleAction(action, target) {
   }
   if (action === 'add-label') return openLabelModal();
   if (action === 'remove-label') { card.labels.splice(Number(target.dataset.index), 1); persist(); renderModal(); renderBoardOnly(); }
-  if (action === 'set-due') return openInputModal({ heading: 'Set a due date', label: 'Due date', value: card.due ? toLocalDateInput(card.due) : '', inputType: 'date', submitLabel: 'Save date', onSubmit: date => { card.due = new Date(date + 'T17:00:00').toISOString(); persist(); renderModal(); renderBoardOnly(); }});
-  if (action === 'clear-due') { card.due = ''; persist(); renderModal(); renderBoardOnly(); notify('Due date removed'); }
+  if (action === 'set-due') { modal = { type: 'due', previousModal: modal }; return renderModal(); }
+  if (action === 'toggle-due-complete') { if (target.checked) card.dueComplete = true; else delete card.dueComplete; persist(); renderModal(); renderBoardOnly(); notify(target.checked ? 'Marked complete' : 'Marked not complete'); return; }
+  if (action === 'clear-due') { card.due = ''; delete card.dueHasTime; delete card.dueComplete; persist(); renderModal(); renderBoardOnly(); notify('Due date removed'); }
   if (action === 'add-member') { modal.memberPicker = !modal.memberPicker; return renderModal(); }
   if (action === 'toggle-member') {
     const memberId = target.dataset.memberId;
