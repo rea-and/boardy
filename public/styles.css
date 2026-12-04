@@ -790,3 +790,9 @@
 .checklist-head-meta{display:inline-flex;align-items:center;gap:10px}
 .checklist-toggle-done{border:0;background:transparent;padding:0;color:var(--muted);font:inherit;letter-spacing:0;text-transform:none;font-size:11px;font-weight:600;cursor:pointer}
 .checklist-toggle-done:hover,.checklist-toggle-done:focus-visible{color:var(--ink);text-decoration:underline}
+
+/* Card dates and list sorting */
+.card-dialog-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.card-dates{color:var(--muted-2);text-transform:none;letter-spacing:0;font-weight:500;font-size:11px}
+.list-sort-options{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.list-sort-options .secondary-btn{cursor:pointer;font-size:13px;padding:8px 10px}

@@ -392,6 +392,8 @@ function workspacePayload() {
 function workspaceFits() { return workspacePayload().length <= maxWorkspaceBytes; }
 function persist() {
   clearTimeout(saveTimer);
+  const openCard = modal && openCardModal(modal);
+  if (openCard && state.user) { const edited = findCardById(currentBoard()?.id, openCard.cardId); if (edited) edited.updatedAt = new Date().toISOString(); }
   if (modal?.type === 'card') setCardSaveStatus('Saving…');
   saveTimer = setTimeout(runSave, 350);
 }
@@ -837,7 +839,21 @@ function renderComposer(list) {
   const pasteChoice = lines ? '<div class="composer-paste"><span>Create ' + lines.length + ' cards, one per line?</span><button type="button" class="primary-btn" data-action="composer-paste-split">Create ' + lines.length + ' cards</button><button type="button" class="ghost-btn" data-action="composer-paste-join">Keep as one card</button></div>' : '';
   return '<div class="card-composer" data-list="' + esc(list.id) + '"><textarea id="composer-input" rows="2" placeholder="Enter a card title… Paste several lines to add several cards." aria-label="New card title in ' + esc(list.title) + '">' + esc(composer.draft || '') + '</textarea>' + pasteChoice + '<div class="composer-actions"><button type="button" class="primary-btn" data-action="composer-submit">Add card</button><button type="button" class="icon-btn" data-action="composer-cancel" aria-label="Close" title="Close (Esc)">×</button><span class="composer-hint">Enter to add · Esc to close</span></div></div>';
 }
-function newCard(title) { return { id: uid('card'), title, description: '', labels: [], due: '', checklist: [], attachments: [], members: [], comments: [] }; }
+function newCard(title) { return { id: uid('card'), title, description: '', labels: [], due: '', checklist: [], attachments: [], members: [], comments: [], createdAt: new Date().toISOString() }; }
+// "just now", "5 minutes ago", "3 days ago", or a date for anything older than a month.
+function timeAgo(value) {
+  const time = new Date(value).getTime();
+  if (Number.isNaN(time)) return '';
+  const seconds = Math.max(0, Math.round((Date.now() - time) / 1000));
+  if (seconds < 60) return 'just now';
+  const units = [[60, 'minute'], [24, 'hour'], [30, 'day']];
+  let amount = Math.floor(seconds / 60);
+  for (const [size, unit] of units) {
+    if (amount < size) return amount + ' ' + unit + (amount === 1 ? '' : 's') + ' ago';
+    amount = Math.floor(amount / size);
+  }
+  return 'on ' + new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(time));
+}
 function openComposer(listId) {
   composer = { boardId: currentBoard().id, listId, draft: '' };
   renderBoardOnly();
@@ -1008,7 +1024,7 @@ function renderCardCreateModal() {
     const title = $('#create-card-title').value.trim();
     const list = board.lists.find(item => item.id === $('#create-card-list').value);
     if (!title || !list) return;
-    list.cards.push({ id: uid('card'), title, description: '', labels: [], due: '', checklist: [], attachments: [], members: [], comments: [] });
+    list.cards.push(newCard(title));
     modal = null;
     persist();
     renderModal();
@@ -1232,6 +1248,8 @@ function renderMoveCardModal() {
     const copy = JSON.parse(JSON.stringify(card));
     copy.id = uid('card');
     copy.comments = [];
+    copy.createdAt = new Date().toISOString();
+    delete copy.updatedAt;
     delete copy.archived;
     list.cards.push(copy);
     if (!workspaceFits()) { list.cards = list.cards.filter(item => item.id !== copy.id); return notify(workspaceFullMessage); }
@@ -1261,7 +1279,7 @@ function renderListMenuModal() {
   const moveSection = count && others.length
     ? '<div class="modal-label">Move all cards</div><form class="list-move-form" id="list-move-form"><select class="inline-input" id="list-move-target" aria-label="Destination list">' + others.map(item => '<option value="' + esc(item.id) + '">' + esc(item.title) + '</option>').join('') + '</select><button type="submit" class="secondary-btn">Move ' + count + (count === 1 ? ' card' : ' cards') + '</button></form>'
     : '';
-  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>' + esc(list.title) + '</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p class="modal-hint">' + count + (count === 1 ? ' card' : ' cards') + ' in this list.</p><div class="list-menu-actions"><button class="side-action" data-action="rename-list" data-id="' + esc(list.id) + '">✎ Rename list</button></div>' + moveSection + '<div class="modal-label">Danger zone</div><button class="danger-btn" data-action="delete-list" data-id="' + esc(list.id) + '">Delete list' + (count ? ' and its ' + count + (count === 1 ? ' card' : ' cards') : '') + '</button></div></div></div>';
+  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>' + esc(list.title) + '</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p class="modal-hint">' + count + (count === 1 ? ' card' : ' cards') + ' in this list.</p><div class="list-menu-actions"><button class="side-action" data-action="rename-list" data-id="' + esc(list.id) + '">✎ Rename list</button></div>' + moveSection + (count > 1 ? '<div class="modal-label">Sort cards</div><div class="list-sort-options">' + [['due', 'Due date'], ['newest', 'Newest first'], ['oldest', 'Oldest first'], ['title', 'Title A–Z']].map(([key, name]) => '<button class="secondary-btn" data-action="sort-list" data-id="' + esc(list.id) + '" data-sort="' + key + '">' + name + '</button>').join('') + '</div>' : '') + '<div class="modal-label">Danger zone</div><button class="danger-btn" data-action="delete-list" data-id="' + esc(list.id) + '">Delete list' + (count ? ' and its ' + count + (count === 1 ? ' card' : ' cards') : '') + '</button></div></div></div>';
   $('#list-move-form')?.addEventListener('submit', event => {
     event.preventDefault();
     const destination = board.lists.find(item => item.id === $('#list-move-target').value);
@@ -1477,7 +1495,7 @@ function renderModal() {
   const comments = (card.comments || []).map((comment, index) => renderComment(comment, index, board)).join('');
   const availableMembers = board.members && board.members.length ? board.members : [{ id: 'member_you', name: state.user.name, initials: state.user.avatar || initials(state.user.name), color: '#17b897' }];
   const memberPicker = modal.memberPicker ? '<div class=\"member-picker\"><div class=\"member-picker-title\">People on this board</div>' + availableMembers.map(member => { const selected = (card.members || []).includes(member.id); return '<button class=\"member-option ' + (selected ? 'selected' : '') + '\" data-action=\"toggle-member\" data-member-id=\"' + esc(member.id) + '\" aria-pressed=\"' + selected + '\"><span class=\"member-avatar\" style=\"background:' + safePublicColor(member.color) + '\">' + esc(member.initials || initials(member.name)) + '</span><span>' + esc(member.name) + '</span><span class=\"member-check\">' + (selected ? '✓' : '') + '</span></button>'; }).join('') + '</div>' : '';
-  root.innerHTML = '<div class=\"modal-layer\" data-action=\"close-modal\"><div class=\"modal modal--card\" data-stop><div class=\"modal-head\"><div style=\"flex:1\"><div class=\"modal-label\" style=\"margin-top:0\">' + esc(list.title) + '</div><input class=\"detail-input\" id=\"detail-title\" value=\"' + esc(card.title) + '\" /></div><button class=\"icon-btn close\" data-action=\"close-modal\" aria-label=\"Close\">×</button></div><div class=\"modal-body\"><div class=\"card-layout\"><div><div class=\"modal-label\">Description</div><textarea class=\"detail-input description-input\" id=\"detail-description\" placeholder=\"Add a description to your card...\">' + esc(card.description || '') + '</textarea><div class=\"modal-label\">Labels</div><div class=\"labels\" id=\"detail-labels\">' + labels + '<button class=\"ghost-btn\" style=\"padding:3px 5px;font-size:12px\" data-action=\"add-label\">＋ Add label</button></div><div class=\"modal-label checklist-head\"><span>Checklist</span><span class=\"checklist-head-meta\">' + (done ? '<button class=\"checklist-toggle-done\" data-action=\"toggle-hide-checked\">' + (card.hideCheckedItems ? 'Show ' + done + ' completed' : 'Hide completed') + '</button>' : '') + '<span style=\"color:var(--muted-2)\">' + done + '/' + (card.checklist || []).length + '</span></span></div><div>' + checks + '</div><div class=\"checklist-add\"><input class=\"inline-input\" id=\"check-item\" placeholder=\"Add an item\" /><button class=\"secondary-btn\" data-action=\"add-check\">Add</button></div><div class=\"modal-label\">Attachments</div><div class=\"attachment-grid\">' + attachments + '</div><label class=\"secondary-btn\" style=\"display:inline-flex;margin-top:10px;font-size:12px;cursor:pointer\">＋ Add attachment<input id=\"attachment-input\" type=\"file\" multiple hidden /></label><div class=\"comments\"><div class=\"modal-label\" style=\"margin-top:0\">Activity</div>' + comments + '<div class=\"comment-compose\"><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span><textarea class=\"field input\" id=\"comment-input\" placeholder=\"Write a comment... (⌘ Enter to post)\"></textarea><button class=\"primary-btn\" data-action=\"add-comment\">Post</button></div></div></div><aside class=\"detail-side\"><div class=\"modal-label\" style=\"margin-top:0\">Add to card</div><button class=\"side-action\" data-action=\"set-due\">◷ ' + (card.due ? 'Due ' + esc(formatDue(card).replace(/^(Today|Tomorrow|Yesterday|In )/, word => word.toLowerCase())) : 'Due date') + '</button>' + (card.due ? '<label class=\"side-action due-complete ' + (card.dueComplete ? 'is-complete' : '') + '\"><input type=\"checkbox\" data-action=\"toggle-due-complete\" ' + (card.dueComplete ? 'checked' : '') + ' /> ' + (card.dueComplete ? 'Completed' : 'Mark complete') + '</label>' : '') + '<button class=\"side-action\" data-action=\"add-label\">▰ Labels</button><button class=\"side-action\" data-action=\"add-member\">♙ Members</button>' + memberPicker + '<div class=\"modal-label\">Card actions</div><button class=\"side-action\" data-action=\"copy-card-link\">⧉ Copy link</button><button class=\"side-action\" data-action=\"transfer-card\">⇄ Move or copy</button><button class=\"side-action\" data-action=\"duplicate-card\">▣ Duplicate</button><button class=\"side-action\" data-action=\"' + (card.archived ? 'restore-card' : 'archive-card') + '\">' + (card.archived ? '↺ Restore card' : '⇩ Archive card') + '</button><button class=\"side-action\" data-action=\"delete-card\" style=\"color:#ff9e7a\">⌫ Delete card</button></aside></div></div></div></div>';
+  root.innerHTML = '<div class=\"modal-layer\" data-action=\"close-modal\"><div class=\"modal modal--card\" data-stop><div class=\"modal-head\"><div style=\"flex:1\"><div class=\"modal-label card-dialog-meta\" style=\"margin-top:0\"><span>' + esc(list.title) + '</span>' + (card.createdAt ? '<span class=\"card-dates\" title=\"Created ' + esc(new Date(card.createdAt).toLocaleString()) + (card.updatedAt ? ' · Updated ' + esc(new Date(card.updatedAt).toLocaleString()) : '') + '\">Created ' + esc(timeAgo(card.createdAt)) + (card.updatedAt ? ' · Updated ' + esc(timeAgo(card.updatedAt)) : '') + '</span>' : (card.updatedAt ? '<span class=\"card-dates\">Updated ' + esc(timeAgo(card.updatedAt)) + '</span>' : '')) + '</div><input class=\"detail-input\" id=\"detail-title\" value=\"' + esc(card.title) + '\" /></div><button class=\"icon-btn close\" data-action=\"close-modal\" aria-label=\"Close\">×</button></div><div class=\"modal-body\"><div class=\"card-layout\"><div><div class=\"modal-label\">Description</div><textarea class=\"detail-input description-input\" id=\"detail-description\" placeholder=\"Add a description to your card...\">' + esc(card.description || '') + '</textarea><div class=\"modal-label\">Labels</div><div class=\"labels\" id=\"detail-labels\">' + labels + '<button class=\"ghost-btn\" style=\"padding:3px 5px;font-size:12px\" data-action=\"add-label\">＋ Add label</button></div><div class=\"modal-label checklist-head\"><span>Checklist</span><span class=\"checklist-head-meta\">' + (done ? '<button class=\"checklist-toggle-done\" data-action=\"toggle-hide-checked\">' + (card.hideCheckedItems ? 'Show ' + done + ' completed' : 'Hide completed') + '</button>' : '') + '<span style=\"color:var(--muted-2)\">' + done + '/' + (card.checklist || []).length + '</span></span></div><div>' + checks + '</div><div class=\"checklist-add\"><input class=\"inline-input\" id=\"check-item\" placeholder=\"Add an item\" /><button class=\"secondary-btn\" data-action=\"add-check\">Add</button></div><div class=\"modal-label\">Attachments</div><div class=\"attachment-grid\">' + attachments + '</div><label class=\"secondary-btn\" style=\"display:inline-flex;margin-top:10px;font-size:12px;cursor:pointer\">＋ Add attachment<input id=\"attachment-input\" type=\"file\" multiple hidden /></label><div class=\"comments\"><div class=\"modal-label\" style=\"margin-top:0\">Activity</div>' + comments + '<div class=\"comment-compose\"><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span><textarea class=\"field input\" id=\"comment-input\" placeholder=\"Write a comment... (⌘ Enter to post)\"></textarea><button class=\"primary-btn\" data-action=\"add-comment\">Post</button></div></div></div><aside class=\"detail-side\"><div class=\"modal-label\" style=\"margin-top:0\">Add to card</div><button class=\"side-action\" data-action=\"set-due\">◷ ' + (card.due ? 'Due ' + esc(formatDue(card).replace(/^(Today|Tomorrow|Yesterday|In )/, word => word.toLowerCase())) : 'Due date') + '</button>' + (card.due ? '<label class=\"side-action due-complete ' + (card.dueComplete ? 'is-complete' : '') + '\"><input type=\"checkbox\" data-action=\"toggle-due-complete\" ' + (card.dueComplete ? 'checked' : '') + ' /> ' + (card.dueComplete ? 'Completed' : 'Mark complete') + '</label>' : '') + '<button class=\"side-action\" data-action=\"add-label\">▰ Labels</button><button class=\"side-action\" data-action=\"add-member\">♙ Members</button>' + memberPicker + '<div class=\"modal-label\">Card actions</div><button class=\"side-action\" data-action=\"copy-card-link\">⧉ Copy link</button><button class=\"side-action\" data-action=\"transfer-card\">⇄ Move or copy</button><button class=\"side-action\" data-action=\"duplicate-card\">▣ Duplicate</button><button class=\"side-action\" data-action=\"' + (card.archived ? 'restore-card' : 'archive-card') + '\">' + (card.archived ? '↺ Restore card' : '⇩ Archive card') + '</button><button class=\"side-action\" data-action=\"delete-card\" style=\"color:#ff9e7a\">⌫ Delete card</button></aside></div></div></div></div>';
   if (!canEditBoard(board)) {
     root.classList.add('card-modal-read-only');
     $('#detail-title', root).readOnly = true;
@@ -1657,7 +1675,7 @@ function handleAction(action, target) {
   const board = currentBoard();
   if (!board) return;
   if (!canManageBoard(board) && ['board-settings', 'change-board-color', 'rename-board', 'edit-board-description', 'toggle-star', 'archive-board', 'delete-board', 'invite', 'clear-board-background'].includes(action)) return notify('Only the board owner can do that');
-  if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'list-menu', 'delete-list', 'manage-labels', 'recolor-label', 'rename-label', 'delete-label', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'toggle-hide-checked', 'check-to-card', 'add-label', 'remove-label', 'composer-submit', 'composer-cancel', 'composer-paste-split', 'composer-paste-join', 'set-due', 'clear-due', 'toggle-due-complete', 'add-member', 'toggle-member', 'duplicate-card', 'transfer-card', 'delete-card', 'archive-card', 'restore-card', 'remove-attachment', 'make-cover', 'hide-cover', 'add-comment', 'edit-comment', 'save-comment', 'cancel-comment', 'delete-comment'].includes(action)) return;
+  if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'list-menu', 'delete-list', 'sort-list', 'manage-labels', 'recolor-label', 'rename-label', 'delete-label', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'toggle-hide-checked', 'check-to-card', 'add-label', 'remove-label', 'composer-submit', 'composer-cancel', 'composer-paste-split', 'composer-paste-join', 'set-due', 'clear-due', 'toggle-due-complete', 'add-member', 'toggle-member', 'duplicate-card', 'transfer-card', 'delete-card', 'archive-card', 'restore-card', 'remove-attachment', 'make-cover', 'hide-cover', 'add-comment', 'edit-comment', 'save-comment', 'cancel-comment', 'delete-comment'].includes(action)) return;
   if (action === 'open-card') { const returnTo = modal?.type === 'archived-cards' ? modal : null; openCard(target.dataset.id, target.dataset.list); if (returnTo) modal.previousModal = returnTo; return; }
   if (action === 'archived-cards') { modal = { type: 'archived-cards' }; return renderModal(); }
   if (action === 'restore-card' && target.dataset.id) { if (setCardArchived(board.id, target.dataset.list, target.dataset.id, false)) notify('Card restored'); return; }
@@ -1794,6 +1812,25 @@ function handleAction(action, target) {
     } });
   }
   if (action === 'list-menu') { modal = { type: 'list-menu', listId: target.dataset.id }; return renderModal(); }
+  if (action === 'sort-list') {
+    const list = board.lists.find(item => item.id === target.dataset.id);
+    if (!list) return;
+    const previous = list.cards.slice();
+    const created = card => new Date(card.createdAt || 0).getTime() || 0;
+    const due = card => card.due && !card.dueComplete ? new Date(card.due).getTime() : Infinity;
+    const sorters = {
+      due: (a, b) => due(a) - due(b),
+      newest: (a, b) => created(b) - created(a),
+      oldest: (a, b) => created(a) - created(b),
+      title: (a, b) => String(a.title || '').localeCompare(String(b.title || ''), undefined, { sensitivity: 'base', numeric: true })
+    };
+    const sorter = sorters[target.dataset.sort];
+    if (!sorter) return;
+    list.cards = list.cards.map((card, index) => ({ card, index })).sort((a, b) => sorter(a.card, b.card) || a.index - b.index).map(item => item.card);
+    modal = null;
+    persist(); renderModal(); renderBoardOnly();
+    return notify(list.title + ' sorted by ' + target.textContent.toLowerCase(), { actionLabel: 'Undo', onAction: () => { list.cards = previous; persist(); renderBoardOnly(); notify('Previous order restored'); } });
+  }
   if (action === 'delete-list') {
     const index = board.lists.findIndex(item => item.id === target.dataset.id);
     if (index < 0) return;
@@ -1954,6 +1991,8 @@ function handleAction(action, target) {
     copy.id = uid('card');
     copy.title += ' (copy)';
     copy.comments = [];
+    copy.createdAt = new Date().toISOString();
+    delete copy.updatedAt;
     delete copy.archived;
     list.cards.splice(list.cards.findIndex(item => item.id === card.id) + 1, 0, copy);
     let message = 'Card duplicated';

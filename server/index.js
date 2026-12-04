@@ -303,6 +303,11 @@ function workspaceRevisions(user) {
   return revs;
 }
 function seedBoard(name = 'My workspace') {
+  const board = seedBoardContent(name);
+  for (const list of board.lists) for (const card of list.cards) card.createdAt = now();
+  return board;
+}
+function seedBoardContent(name) {
   const due = new Date(Date.now() + 1000 * 60 * 60 * 24 * 4).toISOString();
   return {
     id: id('board'), title: name, description: 'A calm place to turn ideas into momentum.',
@@ -560,7 +565,7 @@ const server = http.createServer(async (req, res) => {
       let parsedUrl;
       try { parsedUrl = new URL(pageUrl); } catch {}
       if (!parsedUrl || !['http:', 'https:'].includes(parsedUrl.protocol)) return sendJson(res, 400, { error: 'Only http and https page URLs can be added.' });
-      const card = { id: id('card'), title, description: pageUrl, labels: [], due: '', checklist: [], attachments: [], members: [], comments: [] };
+      const card = { id: id('card'), title, description: pageUrl, labels: [], due: '', checklist: [], attachments: [], members: [], comments: [], createdAt: now() };
       if (!Array.isArray(list.cards)) list.cards = [];
       list.cards.push(card);
       board.rev = boardRev(board) + 1;
