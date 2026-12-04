@@ -807,3 +807,17 @@
 .template-option small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
 .duplicate-include-cards{margin-top:14px}
 .board-danger-actions{flex-wrap:wrap}
+
+/* Collapsed columns and work-in-progress limits */
+.column.column--collapsed{width:46px;padding:6px;align-self:stretch;max-height:420px}
+.column-expand{display:flex;flex-direction:column;align-items:center;gap:10px;width:100%;height:100%;min-height:180px;border:0;border-radius:8px;background:transparent;color:var(--ink);padding:6px 0;cursor:pointer}
+.column-expand:hover,.column-expand:focus-visible{background:var(--surface-2)}
+.column-expand .count{margin:0}
+.collapsed-title{writing-mode:vertical-rl;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-height:340px}
+.count.at-limit{background:rgba(240,186,65,.18);color:#f0ba41}
+.count.over-limit{background:rgba(232,93,74,.2);color:#ff8f7a;font-weight:700}
+.column.is-over-limit{border-color:rgba(232,93,74,.45)}
+[data-theme=light] .count.at-limit,[data-theme=paper] .count.at-limit,[data-theme=mint] .count.at-limit{color:#805b00}
+[data-theme=light] .count.over-limit,[data-theme=paper] .count.over-limit,[data-theme=mint] .count.over-limit{color:#b3321f}
+.list-limit-hint{margin-top:6px}
+#list-limit-value{max-width:140px}

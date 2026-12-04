@@ -264,6 +264,15 @@ function rememberBoard(board) {
   if (!board || !state.user) return;
   try { window.localStorage.setItem('boardy:last-board:' + state.user.id, board.id); } catch {}
 }
+// Collapsed columns are a personal view preference, so they live in this browser, not the board.
+function collapsedLists() {
+  try { return new Set(JSON.parse(window.localStorage.getItem('boardy:collapsed-lists:' + state.user?.id) || '[]')); } catch { return new Set(); }
+}
+function setListCollapsed(listId, collapsed) {
+  const ids = collapsedLists();
+  if (collapsed) ids.add(listId); else ids.delete(listId);
+  try { window.localStorage.setItem('boardy:collapsed-lists:' + state.user?.id, JSON.stringify([...ids].slice(-500))); } catch {}
+}
 function rememberedBoardId(userId) {
   try { return window.localStorage.getItem('boardy:last-board:' + userId); } catch { return null; }
 }
@@ -738,7 +747,16 @@ function renderColumns(board) {
   const search = state.query.toLowerCase().trim();
   const filtering = Boolean(search || state.onlyDue || state.onlyStarred || state.onlyMine || boardFilterCount());
   const editable = canEditBoard(board);
+  const collapsed = collapsedLists();
   return (board.lists || []).map((list, listIndex) => {
+    const liveCount = liveCards(list).length;
+    const limit = Number.isInteger(list.wipLimit) && list.wipLimit > 0 ? list.wipLimit : 0;
+    const overLimit = limit && liveCount > limit;
+    const limitClass = overLimit ? ' over-limit' : limit && liveCount === limit ? ' at-limit' : '';
+    const limitTitle = limit ? ' title="' + liveCount + ' of ' + limit + ' cards allowed"' : '';
+    if (collapsed.has(list.id)) {
+      return '<section class="column column--collapsed' + (overLimit ? ' is-over-limit' : '') + '" data-list="' + esc(list.id) + '"><button class="column-expand" data-action="expand-list" data-id="' + esc(list.id) + '" title="Expand ' + esc(list.title) + '" aria-label="Expand ' + esc(list.title) + ', ' + liveCount + (liveCount === 1 ? ' card' : ' cards') + '"><span class="count' + limitClass + '"' + limitTitle + '>' + (limit ? liveCount + '/' + limit : liveCount) + '</span><span class="collapsed-title">' + esc(list.title) + '</span></button></section>';
+    }
     const cards = liveCards(list).filter(card => (!search || searchableCard(card).includes(search)) && (!state.onlyDue || cardDueSoon(card)) && (!state.onlyStarred || card.starred) && cardMatchesBoardFilters(card, board));
     const title = editable ? '<button class="column-title" data-action="rename-list" data-id="' + esc(list.id) + '" title="Rename list" aria-label="Rename ' + esc(list.title) + '">' + esc(list.title) + '</button>' : '<span class="column-title-text">' + esc(list.title) + '</span>';
     const controls = editable
@@ -765,8 +783,8 @@ function renderColumns(board) {
       : '<button class="add-card" data-action="add-card" data-id="' + esc(list.id) + '">＋ Add a card</button>';
 
     return [
-      '<section class="column" data-list="' + esc(list.id) + '">',
-      '<div class="column-header"><h3>' + title + '</h3><span class="count">' + cards.length + '</span>' + controls + '</div>',
+      '<section class="column' + (overLimit ? ' is-over-limit' : '') + '" data-list="' + esc(list.id) + '">',
+      '<div class="column-header"><h3>' + title + '</h3>' + '<span class="count' + limitClass + '"' + limitTitle + '>' + (limit ? (cards.length === liveCount ? '' : cards.length + ' of ') + liveCount + '/' + limit : cards.length) + '</span>' + controls + '</div>',
       '<div class="column-cards" role="region" tabindex="0" aria-label="Cards in ' + esc(list.title) + '">' + cardContent + '</div>',
       addCardButton,
       '</section>'
@@ -1342,7 +1360,15 @@ function renderListMenuModal() {
   const moveSection = count && others.length
     ? '<div class="modal-label">Move all cards</div><form class="list-move-form" id="list-move-form"><select class="inline-input" id="list-move-target" aria-label="Destination list">' + others.map(item => '<option value="' + esc(item.id) + '">' + esc(item.title) + '</option>').join('') + '</select><button type="submit" class="secondary-btn">Move ' + count + (count === 1 ? ' card' : ' cards') + '</button></form>'
     : '';
-  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>' + esc(list.title) + '</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p class="modal-hint">' + count + (count === 1 ? ' card' : ' cards') + ' in this list.</p><div class="list-menu-actions"><button class="side-action" data-action="rename-list" data-id="' + esc(list.id) + '">✎ Rename list</button></div>' + moveSection + (count > 1 ? '<div class="modal-label">Sort cards</div><div class="list-sort-options">' + [['due', 'Due date'], ['newest', 'Newest first'], ['oldest', 'Oldest first'], ['title', 'Title A–Z']].map(([key, name]) => '<button class="secondary-btn" data-action="sort-list" data-id="' + esc(list.id) + '" data-sort="' + key + '">' + name + '</button>').join('') + '</div>' : '') + '<div class="modal-label">Danger zone</div><button class="danger-btn" data-action="delete-list" data-id="' + esc(list.id) + '">Delete list' + (count ? ' and its ' + count + (count === 1 ? ' card' : ' cards') : '') + '</button></div></div></div>';
+  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>' + esc(list.title) + '</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p class="modal-hint">' + count + (count === 1 ? ' card' : ' cards') + ' in this list.</p><div class="list-menu-actions"><button class="side-action" data-action="rename-list" data-id="' + esc(list.id) + '">✎ Rename list</button><button class="side-action" data-action="collapse-list" data-id="' + esc(list.id) + '">⇤ Collapse list</button></div><div class="modal-label">Work-in-progress limit</div><form class="list-move-form" id="list-limit-form"><input class="inline-input" id="list-limit-value" type="number" min="0" max="999" inputmode="numeric" placeholder="No limit" value="' + (list.wipLimit > 0 ? list.wipLimit : '') + '" aria-label="Maximum cards in this list" /><button type="submit" class="secondary-btn">Save limit</button></form><p class="modal-hint list-limit-hint">The card count turns amber at the limit and red above it. Leave empty for no limit.</p>' + moveSection + (count > 1 ? '<div class="modal-label">Sort cards</div><div class="list-sort-options">' + [['due', 'Due date'], ['newest', 'Newest first'], ['oldest', 'Oldest first'], ['title', 'Title A–Z']].map(([key, name]) => '<button class="secondary-btn" data-action="sort-list" data-id="' + esc(list.id) + '" data-sort="' + key + '">' + name + '</button>').join('') + '</div>' : '') + '<div class="modal-label">Danger zone</div><button class="danger-btn" data-action="delete-list" data-id="' + esc(list.id) + '">Delete list' + (count ? ' and its ' + count + (count === 1 ? ' card' : ' cards') : '') + '</button></div></div></div>';
+  $('#list-limit-form')?.addEventListener('submit', event => {
+    event.preventDefault();
+    const value = Math.floor(Number($('#list-limit-value').value));
+    if (value > 0) list.wipLimit = Math.min(value, 999); else delete list.wipLimit;
+    modal = null;
+    persist(); renderModal(); renderBoardOnly();
+    notify(list.wipLimit ? 'Limit set to ' + list.wipLimit + ' cards' : 'Limit removed');
+  });
   $('#list-move-form')?.addEventListener('submit', event => {
     event.preventDefault();
     const destination = board.lists.find(item => item.id === $('#list-move-target').value);
@@ -1874,6 +1900,14 @@ function handleAction(action, target) {
       before.forEach((labels, card) => { card.labels = labels; });
       persist(); renderBoardOnly(); if (modal) renderModal(); notify('Label restored');
     } });
+  }
+  if (action === 'collapse-list' || action === 'expand-list') {
+    setListCollapsed(target.dataset.id, action === 'collapse-list');
+    if (modal?.type === 'list-menu') { modal = null; renderModal(); }
+    renderBoardOnly();
+    if (action === 'expand-list') requestAnimationFrame(() => $('.column[data-list="' + CSS.escape(target.dataset.id) + '"] .column-title, .column[data-list="' + CSS.escape(target.dataset.id) + '"] .column-cards')?.focus());
+    else requestAnimationFrame(() => $('.column[data-list="' + CSS.escape(target.dataset.id) + '"] .column-expand')?.focus());
+    return;
   }
   if (action === 'list-menu') { modal = { type: 'list-menu', listId: target.dataset.id }; return renderModal(); }
   if (action === 'sort-list') {
