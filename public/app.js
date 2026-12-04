@@ -106,6 +106,14 @@ function publicShareToken() {
   if (!marker.startsWith('public-')) return '';
   try { return decodeURIComponent(marker.slice('public-'.length)); } catch { return marker.slice('public-'.length); }
 }
+function routeMarkerToken(prefix) {
+  const segments = window.location.pathname.split('/').filter(Boolean);
+  const rootSegment = appRoot.slice(1);
+  const rootIndex = rootSegment ? segments.indexOf(rootSegment) : -1;
+  const marker = segments[rootIndex + 1] || '';
+  if (!marker.startsWith(prefix)) return '';
+  try { return decodeURIComponent(marker.slice(prefix.length)); } catch { return marker.slice(prefix.length); }
+}
 function invitationToken() {
   const segments = window.location.pathname.split('/').filter(Boolean);
   const rootSegment = appRoot.slice(1);
@@ -372,10 +380,60 @@ function renderAuth(mode = 'login', error = '', invitation = pendingInvitation) 
     catch (err) { renderAuth(mode, err.message, invitation); }
   });
   $('#auth-toggle').addEventListener('click', () => renderAuth(register ? 'login' : 'register', '', invitation));
+  if (!register) {
+    $('#password').closest('.field').insertAdjacentHTML('afterend', '<button type="button" class="auth-link forgot-link" id="forgot-password">Forgot your password?</button>');
+    $('#forgot-password').addEventListener('click', () => renderForgotPassword($('#email').value));
+  }
   $('#demo-login')?.addEventListener('click', async () => {
     try { await finishAuthentication(await api('/api/demo', { method: 'POST', body: '{}' })); }
     catch (err) { renderAuth(mode, err.message, invitation); }
   });
+}
+
+function renderAuthCard(heading, copy, inner) {
+  document.title = 'Boardy';
+  $('#app').innerHTML = '<div class="auth-shell auth-shell--single"><section class="auth-panel"><div class="auth-card"><div class="auth-brand"><span class="brand-mark"><span></span><span></span></span>Boardy</div><h2>' + esc(heading) + '</h2><p>' + esc(copy) + '</p>' + inner + '</div></section></div>';
+}
+function renderForgotPassword(email = '', sent = false, error = '') {
+  if (sent) {
+    renderAuthCard('Check your email', 'If an account uses ' + email + ', we sent it a link to reset the password. The link works for one hour.', '<button class="primary-btn auth-submit" id="back-to-login" type="button">Back to sign in</button><p class="auth-footnote">No email? Check spam, or ask whoever runs this Boardy server to confirm email delivery is set up.</p>');
+    $('#back-to-login').addEventListener('click', () => renderAuth());
+    return;
+  }
+  renderAuthCard('Reset your password', 'Enter the email address you use for Boardy and we’ll send you a reset link.', (error ? '<div class="form-error">' + esc(error) + '</div>' : '') + '<form id="forgot-form"><div class="field"><label for="email">Email address</label><input id="email" name="email" type="email" autocomplete="email" placeholder="you@company.com" required value="' + esc(email) + '" /></div><button class="primary-btn auth-submit" type="submit">Send reset link</button></form><div class="auth-switch">Remembered it? <button id="auth-toggle" type="button">Sign in</button></div>');
+  $('#auth-toggle').addEventListener('click', () => renderAuth());
+  $('#forgot-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const value = $('#email').value.trim();
+    event.currentTarget.querySelector('button[type="submit"]').disabled = true;
+    try { await api('/api/password-reset', { method: 'POST', body: JSON.stringify({ email: value, appPath: appRoot }) }); renderForgotPassword(value, true); }
+    catch (error) { renderForgotPassword(value, false, error.message); }
+  });
+  $('#email').focus();
+}
+async function bootPasswordReset(token) {
+  let email = '';
+  try { email = (await api('/api/password-reset/' + encodeURIComponent(token))).email; }
+  catch (error) {
+    renderAuthCard('This link can’t be used', error.message, '<button class="primary-btn auth-submit" id="request-new-link" type="button">Ask for a new link</button>');
+    $('#request-new-link').addEventListener('click', () => { window.history.replaceState({}, '', workspaceUrl()); renderForgotPassword(); });
+    return;
+  }
+  const render = (error = '') => {
+    renderAuthCard('Choose a new password', 'For ' + email + '. You’ll be signed out everywhere else.', (error ? '<div class="form-error">' + esc(error) + '</div>' : '') + '<form id="reset-form"><input type="email" autocomplete="username" value="' + esc(email) + '" hidden readonly /><div class="field"><label for="password">New password</label><input id="password" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required /></div><div class="field"><label for="password-confirm">Confirm new password</label><input id="password-confirm" type="password" autocomplete="new-password" minlength="8" required /></div><button class="primary-btn auth-submit" type="submit">Save password and sign in</button></form>');
+    $('#reset-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      if ($('#password').value !== $('#password-confirm').value) return render('The passwords don’t match.');
+      try {
+        const result = await api('/api/password-reset/' + encodeURIComponent(token), { method: 'POST', body: JSON.stringify({ password: $('#password').value }) });
+        window.history.replaceState({}, '', workspaceUrl());
+        applySession(result);
+        notify('Password updated');
+      } catch (error) { render(error.message); }
+    });
+    $('#password').focus();
+  };
+  render();
 }
 
 function applyBoardBackground(board = currentBoard()) {
@@ -1554,5 +1612,7 @@ async function bootInvitation(token) {
   if (token) return bootPublicBoard(token);
   const invite = invitationToken();
   if (invite) return bootInvitation(invite);
+  const resetToken = routeMarkerToken('reset-');
+  if (resetToken) return bootPasswordReset(resetToken);
   try { const result = await api('/api/session'); if (result.user) applySession(result); else renderAuth(); } catch (error) { renderAuth('login', error.message); }
 })();

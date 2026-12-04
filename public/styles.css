@@ -650,3 +650,10 @@
 @media(max-width:520px){.account-sessions{flex-direction:column;align-items:stretch}}
 .account-body .account-email-password[hidden]{display:none}
 .account-body .field input{padding:9px 12px}
+
+/* Password reset */
+.auth-shell.auth-shell--single{grid-template-columns:minmax(0,1fr)}
+.auth-link{display:block;margin:-6px 0 16px auto;padding:0;border:0;background:transparent;color:var(--teal);font-size:13px;font-weight:600;cursor:pointer}
+.auth-link:hover,.auth-link:focus-visible{text-decoration:underline}
+.auth-footnote{color:var(--muted-2);font-size:12px;line-height:1.5;margin:16px 0 0}
+#forgot-form .auth-submit,#reset-form .auth-submit{margin-bottom:22px}

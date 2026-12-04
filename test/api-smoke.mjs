@@ -11,7 +11,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = 4300 + Math.floor(Math.random() * 400);
 const base = `http://127.0.0.1:${port}`;
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'boardy-test-'));
-const server = spawn(process.execPath, [path.join(root, 'server/index.js')], { env: { ...process.env, PORT: String(port), BOARDY_DATA_DIR: dataDir }, stdio: 'ignore' });
+// A stand-in sendmail that appends each message to a file, so tests can read emailed links.
+const mailbox = path.join(dataDir, 'mailbox.txt');
+const fakeSendmail = path.join(dataDir, 'fake-sendmail.sh');
+fs.writeFileSync(fakeSendmail, `#!/bin/sh\ncat >> "${mailbox}"\n`, { mode: 0o755 });
+const readMailbox = () => { try { return fs.readFileSync(mailbox, 'utf8'); } catch { return ''; } };
+const server = spawn(process.execPath, [path.join(root, 'server/index.js')], { env: { ...process.env, PORT: String(port), BOARDY_DATA_DIR: dataDir, BOARDY_SENDMAIL_PATH: fakeSendmail, BOARDY_PUBLIC_URL: '' }, stdio: 'ignore' });
 let cookie = '';
 let failures = 0;
 
@@ -83,6 +88,27 @@ try {
     check('new password works', relogin.status === 200);
     const third = relogin.headers.get('set-cookie').split(';')[0];
     check('sign out other sessions', (await call('/api/account/sign-out-others', 'POST', {})).json.removed === 1 && (await fetch(base + '/api/revisions', { headers: { cookie: third } })).status === 401);
+  }
+  {
+    // Password reset by email.
+    const before = readMailbox().length;
+    const request = await call('/api/password-reset', 'POST', { email: 'new@example.com', appPath: '/boardy', appUrl: 'https://evil.example' });
+    check('reset request is accepted', request.status === 200);
+    check('unknown email gets the same answer', (await call('/api/password-reset', 'POST', { email: 'nobody@example.com' })).status === 200);
+    for (let i = 0; i < 40 && !readMailbox().slice(before).includes('/reset-'); i += 1) await new Promise(r => setTimeout(r, 100));
+    await new Promise(r => setTimeout(r, 200));
+    const mail = readMailbox().slice(before);
+    const link = (mail.match(/https?:\/\/\S+\/reset-([A-Za-z0-9_-]+)/) || []);
+    check('reset email sent once with a same-origin link', link.length === 2 && link[0].startsWith(`http://127.0.0.1:${port}/boardy/reset-`) && !mail.includes('evil.example') && (mail.match(/Subject:/g) || []).length === 1, mail.slice(0, 300));
+    const token = link[1];
+    check('reset link is valid', (await call('/api/password-reset/' + token)).json?.email === 'new@example.com');
+    check('short password rejected', (await call('/api/password-reset/' + token, 'POST', { password: 'short' })).status === 400);
+    const otherCookie = cookie;
+    const reset = await call('/api/password-reset/' + token, 'POST', { password: 'reset-password-1' });
+    check('reset signs in', reset.status === 200 && reset.json.user.email === 'new@example.com');
+    check('reset ends old sessions', (await fetch(base + '/api/revisions', { headers: { cookie: otherCookie } })).status === 401);
+    check('reset link cannot be reused', (await call('/api/password-reset/' + token, 'POST', { password: 'reset-password-2' })).status === 404);
+    check('login with reset password', (await call('/api/login', 'POST', { email: 'new@example.com', password: 'reset-password-1' })).status === 200);
   }
   check('oversized body returns 413', (await call('/api/data', 'PUT', JSON.stringify({ boards: [], pad: 'x'.repeat(8_100_000) }))).status === 413);
   check('invalid JSON returns 400', (await call('/api/data', 'PUT', '{not json')).status === 400);

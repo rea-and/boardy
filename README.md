@@ -98,6 +98,8 @@ The extension calls a dedicated authenticated card-creation endpoint. The server
 
 Invitations use the server’s configured sendmail-compatible program. If email delivery is not configured, Boardy keeps the invitation pending and shows the owner a secure link to copy manually.
 
+“Forgot your password?” on the sign-in screen emails a one-hour, single-use reset link through the same program. Using the link signs the person out of every other session. Password reset needs working email delivery; Boardy never shows or logs reset links.
+
 ## Quick start
 
 ~~~bash
@@ -340,9 +342,9 @@ Boardy accepts these environment variables:
 | BOARDY_DATA_DIR | ./data | Directory containing the persistent boardy.json store. The server reads it once at startup and keeps it in memory, so stop Boardy before editing or restoring the file by hand. |
 | BOARDY_TRUST_PROXY | unset | Set to `1` when Boardy runs behind a reverse proxy (nginx, Caddy) that sets `X-Forwarded-For`. Sign-in rate limiting then applies per client instead of to the proxy's single address. Leave unset when Boardy is reachable directly. |
 | NODE_ENV | unset | Set to production to add the Secure cookie attribute. |
-| BOARDY_PUBLIC_URL | derived from the request | Complete public app URL used in invitation emails. Include the `/boardy` subpath when applicable. |
-| BOARDY_MAIL_FROM | `Boardy <boardy@localhost>` | From header used for invitation emails. |
-| BOARDY_SENDMAIL_PATH | `/usr/sbin/sendmail` | Sendmail-compatible executable used for invitation delivery. |
+| BOARDY_PUBLIC_URL | derived from the request | Complete public app URL used in invitation and password reset emails. Include the `/boardy` subpath when applicable. Recommended in production so reset links never depend on the request's Host header. |
+| BOARDY_MAIL_FROM | `Boardy <boardy@localhost>` | From header used for invitation and password reset emails. |
+| BOARDY_SENDMAIL_PATH | `/usr/sbin/sendmail` | Sendmail-compatible executable used for invitation and password reset delivery. |
 
 Example:
 

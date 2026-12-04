@@ -94,7 +94,9 @@ function publicOrigin(req, requestedBase = '') {
   return `${protocol}://${req.headers.host || 'localhost:' + port}`;
 }
 
-function sendInvitationEmail(to, ownerName, boardTitle, invitationUrl) {
+// Sends a plain-text email through the configured sendmail-compatible program. `kind` only
+// labels log lines; recipients are masked and message bodies (which hold tokens) are never logged.
+function sendMail(kind, to, subject, lines) {
   const sendmailPath = process.env.BOARDY_SENDMAIL_PATH || '/usr/sbin/sendmail';
   const clean = value => String(value || '').replace(/[\r\n]+/g, ' ').trim();
   const maskEmail = value => {
@@ -104,61 +106,92 @@ function sendInvitationEmail(to, ownerName, boardTitle, invitationUrl) {
     return `${email[0]}***${email.slice(at)}`;
   };
   try { fs.accessSync(sendmailPath, fs.constants.X_OK); } catch {
-    console.warn(`Boardy invitation email not sent: ${sendmailPath} is missing or not executable. Configure a local sendmail service or BOARDY_SENDMAIL_PATH.`);
+    console.warn(`Boardy ${kind} email not sent: ${sendmailPath} is missing or not executable. Configure a local sendmail service or BOARDY_SENDMAIL_PATH.`);
     return Promise.resolve(false);
   }
   const from = clean(process.env.BOARDY_MAIL_FROM || `Boardy <boardy@${reqHostName()}>`);
   const fromAddress = (from.match(/<([^<>@\s]+@[^<>@\s]+)>/) || from.match(/\b[^<>@\s]+@[^<>@\s]+\b/) || [])[1] || '';
   const sendmailArgs = ['-t', '-i'];
   if (fromAddress) sendmailArgs.push('-f', fromAddress);
-  const subject = `${clean(ownerName)} invited you to join ${clean(boardTitle)} on Boardy`;
   const message = [
     `From: ${from}`,
     `To: ${clean(to)}`,
-    `Subject: ${subject}`,
+    `Subject: ${clean(subject)}`,
     `Date: ${new Date().toUTCString()}`,
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset=UTF-8',
     '',
-    `${clean(ownerName)} invited you to join the Boardy board "${clean(boardTitle)}".`,
-    '',
-    'Open this invitation to create an account or sign in:',
-    invitationUrl,
-    '',
-    'You can view the board after accepting the invitation.',
+    ...lines,
     ''
   ].join('\r\n');
-  console.info(`Boardy invitation email: sending via ${sendmailPath} to ${maskEmail(to)}`);
+  console.info(`Boardy ${kind} email: sending via ${sendmailPath} to ${maskEmail(to)}`);
   return new Promise(resolve => {
     const child = spawn(sendmailPath, sendmailArgs, { stdio: ['pipe', 'ignore', 'pipe'] });
     let errorOutput = '';
     let settled = false;
     const timer = setTimeout(() => {
-      console.warn(`Boardy invitation email timed out after 15 seconds via ${sendmailPath} to ${maskEmail(to)}`);
+      console.warn(`Boardy ${kind} email timed out after 15 seconds via ${sendmailPath} to ${maskEmail(to)}`);
       child.kill();
       finish(false);
     }, 15_000);
     const finish = delivered => { if (!settled) { settled = true; clearTimeout(timer); resolve(delivered); } };
     child.stderr?.on('data', chunk => { errorOutput = (errorOutput + chunk.toString()).slice(-2_000); });
     child.on('error', error => {
-      console.warn(`Boardy invitation email failed to start for ${maskEmail(to)}: ${error.message}`);
+      console.warn(`Boardy ${kind} email failed to start for ${maskEmail(to)}: ${error.message}`);
       finish(false);
     });
     child.on('close', (code, signal) => {
       if (code !== 0) {
         const detail = errorOutput.trim().replace(/[\r\n]+/g, ' ');
-        console.warn(`Boardy invitation email was rejected by ${sendmailPath} for ${maskEmail(to)} (exit ${code ?? 'unknown'}${signal ? `, signal ${signal}` : ''})${detail ? `: ${detail}` : ''}`);
+        console.warn(`Boardy ${kind} email was rejected by ${sendmailPath} for ${maskEmail(to)} (exit ${code ?? 'unknown'}${signal ? `, signal ${signal}` : ''})${detail ? `: ${detail}` : ''}`);
       } else {
-        console.info(`Boardy invitation email accepted by ${sendmailPath} for ${maskEmail(to)}; check the mail service log for final delivery.`);
+        console.info(`Boardy ${kind} email accepted by ${sendmailPath} for ${maskEmail(to)}; check the mail service log for final delivery.`);
       }
       finish(code === 0);
     });
     child.stdin.on('error', error => {
-      console.warn(`Boardy invitation email input failed for ${maskEmail(to)}: ${error.message}`);
+      console.warn(`Boardy ${kind} email input failed for ${maskEmail(to)}: ${error.message}`);
       finish(false);
     });
     child.stdin.end(message);
   });
+}
+
+function sendInvitationEmail(to, ownerName, boardTitle, invitationUrl) {
+  const clean = value => String(value || '').replace(/[\r\n]+/g, ' ').trim();
+  return sendMail('invitation', to, `${clean(ownerName)} invited you to join ${clean(boardTitle)} on Boardy`, [
+    `${clean(ownerName)} invited you to join the Boardy board "${clean(boardTitle)}".`,
+    '',
+    'Open this invitation to create an account or sign in:',
+    invitationUrl,
+    '',
+    'You can view the board after accepting the invitation.'
+  ]);
+}
+
+function sendPasswordResetEmail(to, resetUrl) {
+  return sendMail('password reset', to, 'Reset your Boardy password', [
+    'Someone asked to reset the password for your Boardy account.',
+    '',
+    'Open this link within one hour to choose a new password:',
+    resetUrl,
+    '',
+    'If you did not ask for this, you can ignore this email. Your password stays the same.'
+  ]);
+}
+
+// Builds a link for emails that carry a secret token. Unlike invitations, the origin is never
+// taken from the request body, so a stranger cannot get a reset link pointed at another site.
+function trustedAppUrl(req, appPath = '') {
+  if (process.env.BOARDY_PUBLIC_URL) return publicOrigin(req);
+  const cleanPath = typeof appPath === 'string' && /^\/[A-Za-z0-9._~\/-]*$/.test(appPath) && !appPath.startsWith('//') ? appPath.replace(/\/+$/, '') : '';
+  return publicOrigin({ headers: req.headers }) + cleanPath;
+}
+
+const passwordResetTtl = 60 * 60 * 1000;
+function findPasswordReset(store, token) {
+  const hash = sha256(String(token || ''));
+  return (store.passwordResets || []).find(reset => reset.tokenHash === hash && !reset.usedAt && reset.expiresAt > Date.now()) || null;
 }
 
 function reqHostName() {
@@ -503,6 +536,47 @@ const server = http.createServer(async (req, res) => {
       board.rev = boardRev(board) + 1;
       writeStore(store);
       return sendJson(res, 201, { card: { id: card.id, title: card.title } });
+    }
+    if (url.pathname === '/api/password-reset' && req.method === 'POST') {
+      if (authBlocked(address)) return sendJson(res, 429, { error: 'Too many attempts. Try again in a few minutes.' });
+      const body = await readBody(req);
+      const email = String(body.email || '').trim().toLowerCase().slice(0, 160);
+      if (!validEmail(email)) return sendJson(res, 400, { error: 'Enter a valid email address.' });
+      // Every request counts toward the attempt limit so the endpoint can't be used to flood an inbox.
+      recordAuthFailure(address);
+      const user = store.users.find(item => item.email === email);
+      if (user && user.email !== 'demo@boardy.local') {
+        const token = crypto.randomBytes(32).toString('base64url');
+        store.passwordResets = (store.passwordResets || []).filter(reset => reset.userId !== user.id && reset.expiresAt > Date.now());
+        store.passwordResets.push({ tokenHash: sha256(token), userId: user.id, createdAt: now(), expiresAt: Date.now() + passwordResetTtl });
+        writeStore(store);
+        sendPasswordResetEmail(user.email, `${trustedAppUrl(req, body.appPath)}/reset-${token}`);
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+    if (url.pathname.startsWith('/api/password-reset/') && req.method === 'GET') {
+      const reset = findPasswordReset(store, decodeURIComponent(url.pathname.slice('/api/password-reset/'.length)));
+      const user = reset && store.users.find(item => item.id === reset.userId);
+      return user ? sendJson(res, 200, { email: user.email }) : sendJson(res, 404, { error: 'This reset link has expired or was already used. Ask for a new one.' });
+    }
+    if (url.pathname.startsWith('/api/password-reset/') && req.method === 'POST') {
+      if (authBlocked(address)) return sendJson(res, 429, { error: 'Too many attempts. Try again in a few minutes.' });
+      const body = await readBody(req);
+      const reset = findPasswordReset(store, decodeURIComponent(url.pathname.slice('/api/password-reset/'.length)));
+      const user = reset && store.users.find(item => item.id === reset.userId);
+      if (!user) { recordAuthFailure(address); return sendJson(res, 404, { error: 'This reset link has expired or was already used. Ask for a new one.' }); }
+      const password = String(body.password || '');
+      if (password.length < 8) return sendJson(res, 400, { error: 'Use a password of at least 8 characters.' });
+      const credentials = hashPassword(password);
+      user.passwordSalt = credentials.salt;
+      user.passwordHash = credentials.hash;
+      reset.usedAt = now();
+      for (const [token] of sessionsOf(store, user.id)) delete store.sessions[token];
+      const token = crypto.randomBytes(32).toString('hex');
+      store.sessions[token] = { userId: user.id, expires: Date.now() + 1000 * 60 * 60 * 24 * 14 };
+      writeStore(store);
+      clearAuthFailures(address);
+      return sendJson(res, 200, { user: safeUser(user), data: workspaceData(store, user) }, { 'set-cookie': sessionCookie(token) });
     }
     if (url.pathname === '/api/account' && req.method === 'GET') {
       const user = currentUser(req, store); if (!user) return sendJson(res, 401, { error: 'Please sign in again.' });
