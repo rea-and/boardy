@@ -729,12 +729,17 @@ function renderCard(card, list) {
   const checklistProgress = total
     ? '<span class="card-stat progress"><span class="progress-bar"><i style="width:' + Math.round(done / total * 100) + '%"></i></span>' + done + '/' + total + '</span>'
     : '';
+  const plural = (count, word) => count + ' ' + word + (count === 1 ? '' : 's');
   const attachmentCount = card.attachments && card.attachments.length
-    ? '<span class="card-stat">⌕ ' + card.attachments.length + '</span>'
+    ? '<span class="card-stat" title="' + plural(card.attachments.length, 'attachment') + '" aria-label="' + plural(card.attachments.length, 'attachment') + '">⎙ ' + card.attachments.length + '</span>'
+    : '';
+  const commentCount = (card.comments || []).length
+    ? '<span class="card-stat card-comments" title="' + plural(card.comments.length, 'comment') + '" aria-label="' + plural(card.comments.length, 'comment') + '">❝ ' + card.comments.length + '</span>'
     : '';
   const footer = [
     dueDate,
     checklistProgress,
+    commentCount,
     attachmentCount,
     '<div class="avatars">' + people + '</div>'
   ].join('');
