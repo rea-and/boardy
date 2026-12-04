@@ -87,6 +87,10 @@ const boardColorOptions = [
   { color: '#d05a9d', name: 'Pink' },
   { color: '#64748b', name: 'Slate' }
 ];
+const labelColors = [
+  { id: 'teal', name: 'Teal' }, { id: 'green', name: 'Green' }, { id: 'blue', name: 'Blue' }, { id: 'violet', name: 'Violet' },
+  { id: 'pink', name: 'Pink' }, { id: 'red', name: 'Red' }, { id: 'amber', name: 'Amber' }, { id: 'slate', name: 'Slate' }
+];
 const backupFormat = 'boardy-backup';
 const backupVersion = 1;
 const maxBackupBytes = 7_000_000;
@@ -260,11 +264,13 @@ function cardMatchesBoardFilters(card, board) {
   if (state.memberFilter.length && !cardMemberIds(card, board).some(id => state.memberFilter.includes(id))) return false;
   return true;
 }
-function boardLabels(board = currentBoard()) {
+function boardLabels(board = currentBoard(), includeArchived = false) {
   const byName = new Map();
-  (board?.lists || []).flatMap(list => liveCards(list)).flatMap(card => card.labels || []).forEach(label => {
+  (board?.lists || []).flatMap(list => includeArchived ? (list.cards || []) : liveCards(list)).flatMap(card => card.labels || []).forEach(label => {
     const key = String(label.name || '').trim().toLowerCase();
-    if (key && !byName.has(key)) byName.set(key, { key, name: String(label.name).trim(), color: label.color || 'teal' });
+    if (!key) return;
+    if (!byName.has(key)) byName.set(key, { key, name: String(label.name).trim(), color: label.color || 'teal', count: 0 });
+    byName.get(key).count += 1;
   });
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -898,6 +904,7 @@ function renderLabelModal() {
   const existingLabels = [...labelsByName.values()];
   const colors = ['teal', 'violet', 'blue', 'amber', 'green'];
   const applyLabel = (name, color = '') => {
+    if (!color && modal.labelColor && !existingLabels.some(label => label.name.toLowerCase() === String(name || '').trim().toLowerCase())) color = modal.labelColor;
     const trimmed = String(name || '').trim();
     if (!trimmed) return;
     if ((card.labels || []).some(label => label.name.toLowerCase() === trimmed.toLowerCase())) return notify('That label is already on this card');
@@ -911,7 +918,15 @@ function renderLabelModal() {
     $('#label-suggestions').innerHTML = matches.length ? '<div class="label-suggestions-title">Existing labels</div>' + matches.map(label => '<button type="button" class="label-suggestion" data-label-name="' + esc(label.name) + '" data-label-color="' + esc(label.color) + '"><span class="label-dot ' + esc(label.color) + '"></span><span>' + esc(label.name) + '</span><span class="label-suggestion-hint">Use</span></button>').join('') : '<div class="label-suggestions-empty">' + (normalized ? 'No matching labels. Press Add label to create it.' : 'No other labels on this board yet.') + '</div>';
     $('#label-suggestions').querySelectorAll('[data-label-name]').forEach(button => button.addEventListener('click', () => applyLabel(button.dataset.labelName, button.dataset.labelColor)));
   };
-  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>Add a label</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><form class="modal-form" id="label-modal-form"><div class="modal-body"><div class="field"><label for="label-modal-value">Label name</label><input class="inline-input" id="label-modal-value" placeholder="e.g. Priority" autocomplete="off" required /></div><div id="label-suggestions"></div></div><div class="modal-form-footer"><button type="button" class="ghost-btn close" data-action="close-modal">Cancel</button><button type="submit" class="primary-btn">Add label</button></div></form></div></div>';
+  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>Add a label</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><form class="modal-form" id="label-modal-form"><div class="modal-body"><div class="field"><label for="label-modal-value">Label name</label><input class="inline-input" id="label-modal-value" placeholder="e.g. Priority" autocomplete="off" required /></div><div class="field label-color-field"><span class="label-color-heading">Color for a new label</span><div class="label-color-picker" role="radiogroup" aria-label="Label color">' + labelColors.map(color => '<button type="button" class="label-color-swatch ' + color.id + (modal.labelColor === color.id ? ' selected' : '') + '" data-label-color-pick="' + color.id + '" role="radio" aria-checked="' + (modal.labelColor === color.id) + '" aria-label="' + color.name + '" title="' + color.name + '"></button>').join('') + '</div></div><div id="label-suggestions"></div></div><div class="modal-form-footer"><button type="button" class="ghost-btn manage-labels" data-action="manage-labels">Manage labels</button><button type="button" class="ghost-btn close" data-action="close-modal">Cancel</button><button type="submit" class="primary-btn">Add label</button></div></form></div></div>';
+  $('#modal-root').querySelectorAll('[data-label-color-pick]').forEach(button => button.addEventListener('click', () => {
+    modal.labelColor = modal.labelColor === button.dataset.labelColorPick ? '' : button.dataset.labelColorPick;
+    const typed = $('#label-modal-value').value;
+    renderLabelModal();
+    $('#label-modal-value').value = typed;
+    renderSuggestions(typed);
+    $('[data-label-color-pick="' + button.dataset.labelColorPick + '"]')?.focus();
+  }));
   $('#label-modal-value').addEventListener('input', event => renderSuggestions(event.target.value));
   $('#label-modal-form').addEventListener('submit', event => { event.preventDefault(); applyLabel($('#label-modal-value').value); });
   renderSuggestions('');
@@ -1088,7 +1103,7 @@ function renderBoardFiltersModal() {
   const members = (board.members || []).filter(member => member && member.id);
   const labelRows = labels.length ? labels.map(label => { const on = state.labelFilter.includes(label.key); return '<button class="filter-option ' + (on ? 'selected' : '') + '" data-action="toggle-label-filter" data-key="' + esc(label.key) + '" aria-pressed="' + on + '"><span class="label-dot ' + esc(label.color) + '"></span><span>' + esc(label.name) + '</span><span class="member-check">' + (on ? '✓' : '') + '</span></button>'; }).join('') : '<p class="modal-hint">No labels on this board yet.</p>';
   const memberRows = members.length ? members.map(member => { const on = state.memberFilter.includes(member.id); return '<button class="filter-option ' + (on ? 'selected' : '') + '" data-action="toggle-member-filter" data-member-id="' + esc(member.id) + '" aria-pressed="' + on + '"><span class="member-avatar" style="background:' + safePublicColor(member.color) + '">' + esc(member.initials || initials(member.name)) + '</span><span>' + esc(member.name) + '</span><span class="member-check">' + (on ? '✓' : '') + '</span></button>'; }).join('') : '<p class="modal-hint">No members on this board yet.</p>';
-  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>Filter cards</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p class="modal-hint">Show cards that have at least one of the selected labels. When you also pick members, cards must be assigned to at least one of them.</p><div class="modal-label">Labels</div><div class="filter-options">' + labelRows + '</div><div class="modal-label">Members</div><div class="filter-options">' + memberRows + '</div></div><div class="modal-form-footer"><button class="ghost-btn" data-action="clear-board-filters" ' + (boardFilterCount() ? '' : 'disabled') + '>Clear filters</button><button class="primary-btn close" data-action="close-modal">Done</button></div></div></div>';
+  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>Filter cards</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p class="modal-hint">Show cards that have at least one of the selected labels. When you also pick members, cards must be assigned to at least one of them.</p><div class="modal-label">Labels</div><div class="filter-options">' + labelRows + '</div><div class="modal-label">Members</div><div class="filter-options">' + memberRows + '</div></div><div class="modal-form-footer"><button class="ghost-btn" data-action="clear-board-filters" ' + (boardFilterCount() ? '' : 'disabled') + '>Clear filters</button>' + (canEditBoard(board) ? '<button class="ghost-btn" data-action="manage-labels">Manage labels</button>' : '') + '<button class="primary-btn close" data-action="close-modal">Done</button></div></div></div>';
 }
 function renderDueModal() {
   const cardModal = modal.previousModal;
@@ -1169,6 +1184,18 @@ function renderMoveCardModal() {
     persist(); renderModal(); renderBoardOnly();
     notify('Copy added to ' + (board.id === sourceBoard.id ? '' : board.title + ' › ') + list.title);
   });
+}
+function eachBoardLabel(board, key, apply) {
+  (board.lists || []).forEach(list => (list.cards || []).forEach(card => {
+    if (!(card.labels || []).some(label => String(label.name || '').trim().toLowerCase() === key)) return;
+    apply(card);
+  }));
+}
+function renderBoardLabelsModal() {
+  const board = currentBoard();
+  const labels = boardLabels(board, true);
+  const rows = labels.length ? labels.map(label => '<div class="board-label-row"><span class="label ' + esc(label.color) + '">' + esc(label.name) + '</span><span class="board-label-count">' + label.count + (label.count === 1 ? ' card' : ' cards') + '</span><div class="label-color-picker">' + labelColors.map(color => '<button type="button" class="label-color-swatch ' + color.id + (label.color === color.id ? ' selected' : '') + '" data-action="recolor-label" data-key="' + esc(label.key) + '" data-color="' + color.id + '" aria-pressed="' + (label.color === color.id) + '" aria-label="' + color.name + ' for ' + esc(label.name) + '" title="' + color.name + '"></button>').join('') + '</div><button class="ghost-btn" data-action="rename-label" data-key="' + esc(label.key) + '">Rename</button><button class="ghost-btn board-label-delete" data-action="delete-label" data-key="' + esc(label.key) + '">Delete</button></div>').join('') : '<div class="empty"><strong>No labels yet</strong><span>Add a label from any card to see it here.</span></div>';
+  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small modal--labels" data-stop><div class="modal-head"><h2>Board labels</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p class="modal-hint">Changes apply to every card on this board, including archived cards.</p><div class="board-label-list">' + rows + '</div></div><div class="modal-form-footer"><button class="primary-btn close" data-action="close-modal">Done</button></div></div></div>';
 }
 function renderListMenuModal() {
   const board = currentBoard();
@@ -1367,6 +1394,7 @@ function renderModal() {
   if (modal.type === 'board-filters') { renderBoardFiltersModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'due') { renderDueModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'transfer-card') { renderMoveCardModal(); finishModalRender(previousModel, focusRef); return; }
+  if (modal.type === 'board-labels') { renderBoardLabelsModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'list-menu') { renderListMenuModal(); finishModalRender(previousModel, focusRef); return; }
   const board = currentBoard();
   const selected = selectedCard(); const card = selected.card; const list = selected.list;
@@ -1525,7 +1553,7 @@ function handleAction(action, target) {
   const board = currentBoard();
   if (!board) return;
   if (!canManageBoard(board) && ['board-settings', 'change-board-color', 'rename-board', 'edit-board-description', 'toggle-star', 'archive-board', 'delete-board', 'invite', 'clear-board-background'].includes(action)) return notify('Only the board owner can do that');
-  if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'list-menu', 'delete-list', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'add-label', 'remove-label', 'composer-submit', 'composer-cancel', 'composer-paste-split', 'composer-paste-join', 'set-due', 'clear-due', 'toggle-due-complete', 'add-member', 'toggle-member', 'duplicate-card', 'transfer-card', 'delete-card', 'archive-card', 'restore-card', 'remove-attachment', 'make-cover', 'hide-cover', 'add-comment'].includes(action)) return;
+  if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'list-menu', 'delete-list', 'manage-labels', 'recolor-label', 'rename-label', 'delete-label', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'add-label', 'remove-label', 'composer-submit', 'composer-cancel', 'composer-paste-split', 'composer-paste-join', 'set-due', 'clear-due', 'toggle-due-complete', 'add-member', 'toggle-member', 'duplicate-card', 'transfer-card', 'delete-card', 'archive-card', 'restore-card', 'remove-attachment', 'make-cover', 'hide-cover', 'add-comment'].includes(action)) return;
   if (action === 'open-card') { const returnTo = modal?.type === 'archived-cards' ? modal : null; openCard(target.dataset.id, target.dataset.list); if (returnTo) modal.previousModal = returnTo; return; }
   if (action === 'archived-cards') { modal = { type: 'archived-cards' }; return renderModal(); }
   if (action === 'restore-card' && target.dataset.id) { if (setCardArchived(board.id, target.dataset.list, target.dataset.id, false)) notify('Card restored'); return; }
@@ -1632,6 +1660,35 @@ function handleAction(action, target) {
   if (action === 'edit-board-description') return openInputModal({ heading: 'Describe this board', label: 'Board description', value: board.description || '', placeholder: 'What is this board for?', submitLabel: 'Save description', onSubmit: description => { board.description = description; persist(); renderApp(); }});
   if (action === 'toggle-star') { board.starred = !board.starred; persist(); return renderApp(); }
   if (action === 'add-list') return openInputModal({ heading: 'Add a list', label: 'List name', placeholder: 'e.g. Ready for review', submitLabel: 'Add list', onSubmit: title => { board.lists.push({ id: uid('list'), title, cards: [] }); persist(); renderBoardOnly(); }});
+  if (action === 'manage-labels') { modal = { type: 'board-labels', previousModal: modal }; return renderModal(); }
+  if (action === 'recolor-label') {
+    eachBoardLabel(board, target.dataset.key, card => card.labels.forEach(label => { if (String(label.name || '').trim().toLowerCase() === target.dataset.key) label.color = target.dataset.color; }));
+    persist(); renderBoardOnly(); return renderModal();
+  }
+  if (action === 'rename-label') {
+    const key = target.dataset.key;
+    const current = boardLabels(board, true).find(label => label.key === key);
+    if (!current) return;
+    return openInputModal({ heading: 'Rename label', label: 'Label name', value: current.name, submitLabel: 'Rename', hint: 'Renaming to an existing label name merges the two.', onSubmit: name => {
+      const trimmed = name.trim().slice(0, 80);
+      const existing = boardLabels(board, true).find(label => label.key === trimmed.toLowerCase() && label.key !== key);
+      eachBoardLabel(board, key, card => {
+        card.labels = card.labels.map(label => String(label.name || '').trim().toLowerCase() === key ? { ...label, name: existing ? existing.name : trimmed, color: existing ? existing.color : label.color } : label)
+          .filter((label, index, all) => all.findIndex(other => String(other.name).toLowerCase() === String(label.name).toLowerCase()) === index);
+      });
+      persist(); renderBoardOnly(); notify(existing ? 'Labels merged' : 'Label renamed');
+    } });
+  }
+  if (action === 'delete-label') {
+    const key = target.dataset.key;
+    const before = new Map();
+    eachBoardLabel(board, key, card => { before.set(card, card.labels); card.labels = card.labels.filter(label => String(label.name || '').trim().toLowerCase() !== key); });
+    persist(); renderBoardOnly(); renderModal();
+    return notify('Label removed from ' + before.size + (before.size === 1 ? ' card' : ' cards'), { actionLabel: 'Undo', onAction: () => {
+      before.forEach((labels, card) => { card.labels = labels; });
+      persist(); renderBoardOnly(); if (modal) renderModal(); notify('Label restored');
+    } });
+  }
   if (action === 'list-menu') { modal = { type: 'list-menu', listId: target.dataset.id }; return renderModal(); }
   if (action === 'delete-list') {
     const index = board.lists.findIndex(item => item.id === target.dataset.id);
