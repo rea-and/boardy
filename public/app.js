@@ -1697,7 +1697,7 @@ function renderBoardSettings() {
   $('#modal-root .modal-head h2').textContent = 'Board Settings';
   if (hasBackground) $('#board-background-preview').style.backgroundImage = 'url("' + board.background + '")';
   $('#board-background-input').addEventListener('change', handleBoardBackground);
-  $('#modal-root .modal-body').insertAdjacentHTML('beforeend', '<div class="modal-label">Board actions</div><div class="board-danger-actions"><button class="secondary-btn" data-action="duplicate-board">Duplicate board</button><button class="secondary-btn" data-action="archive-board">Archive board</button><button class="danger-btn" data-action="delete-board">Delete board</button></div>');
+  $('#modal-root .modal-body').insertAdjacentHTML('beforeend', '<div class="modal-label">Board actions</div><div class="modal-label">Export</div><div class="board-export-actions"><button class="secondary-btn" data-action="export-board" data-format="md">Download Markdown</button><button class="secondary-btn" data-action="export-board" data-format="csv">Download CSV</button></div><div class="board-danger-actions"><button class="secondary-btn" data-action="duplicate-board">Duplicate board</button><button class="secondary-btn" data-action="archive-board">Archive board</button><button class="danger-btn" data-action="delete-board">Delete board</button></div>');
 }
 function renderArchivedBoards() {
   const archived = state.boards.filter(board => board.archived);
@@ -1752,16 +1752,62 @@ function handleBoardBackground(event) {
 function workspaceBackup() {
   return { format: backupFormat, version: backupVersion, exportedAt: new Date().toISOString(), data: { boards: state.boards, theme: state.theme, wallpaper: state.wallpaper, sidebarCollapsed: state.sidebarCollapsed } };
 }
-function exportWorkspaceBackup() {
-  const blob = new Blob([JSON.stringify(workspaceBackup(), null, 2)], { type: 'application/json' });
+function downloadText(filename, text, type) {
+  const blob = new Blob([text], { type });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = 'boardy-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+function exportWorkspaceBackup() {
+  downloadText('boardy-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(workspaceBackup(), null, 2), 'application/json');
   notify('Backup downloaded');
+}
+function boardExportFilename(board, extension) {
+  return (String(board.slug || board.title || 'board').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'board') + '-' + new Date().toISOString().slice(0, 10) + '.' + extension;
+}
+function exportCardMembers(card, board) {
+  return cardMemberIds(card, board).map(memberId => (board.members || []).find(member => member.id === memberId)?.name).filter(Boolean);
+}
+function exportDue(card) { return card.due ? (card.dueHasTime === false ? card.due.slice(0, 10) : new Date(card.due).toISOString()) : ''; }
+// Active cards only, in board order, as readable Markdown with GitHub-style task lists.
+function boardToMarkdown(board) {
+  const lines = ['# ' + board.title];
+  if (board.description) lines.push('', board.description);
+  for (const list of board.lists || []) {
+    lines.push('', '## ' + list.title);
+    const cards = liveCards(list);
+    if (!cards.length) { lines.push('', '_No cards_'); continue; }
+    for (const card of cards) {
+      lines.push('', '### ' + (card.dueComplete ? '~~' + card.title + '~~' : card.title));
+      const meta = [];
+      if ((card.labels || []).length) meta.push('Labels: ' + card.labels.map(label => label.name).join(', '));
+      if (card.due) meta.push('Due: ' + (card.dueHasTime === false ? card.due.slice(0, 10) : new Date(card.due).toLocaleString()) + (card.dueComplete ? ' (complete)' : ''));
+      const members = exportCardMembers(card, board);
+      if (members.length) meta.push('Members: ' + members.join(', '));
+      if (meta.length) lines.push('', meta.map(item => '- ' + item).join('\n'));
+      if (card.description) lines.push('', card.description.trim());
+      if ((card.checklist || []).length) lines.push('', card.checklist.map(item => '- [' + (item.done ? 'x' : ' ') + '] ' + item.text).join('\n'));
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+function csvCell(value) {
+  let text = String(value ?? '');
+  // Keep spreadsheet apps from treating exported text as a formula.
+  if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+  return /[",\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+}
+function boardToCsv(board) {
+  const rows = [['List', 'Title', 'Description', 'Labels', 'Due', 'Due complete', 'Members', 'Checklist done', 'Checklist total', 'Comments', 'Created', 'Updated', 'Link']];
+  for (const list of board.lists || []) for (const card of liveCards(list)) {
+    const checklist = card.checklist || [];
+    rows.push([list.title, card.title, card.description || '', (card.labels || []).map(label => label.name).join('; '), exportDue(card), card.dueComplete ? 'yes' : '', exportCardMembers(card, board).join('; '), checklist.filter(item => item.done).length, checklist.length, (card.comments || []).length, card.createdAt || '', card.updatedAt || '', cardUrl(board, card.id)]);
+  }
+  return '\ufeff' + rows.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
 function parseWorkspaceBackup(raw) {
   if (!raw || raw.format !== backupFormat || raw.version !== backupVersion || !raw.data || !Array.isArray(raw.data.boards)) throw new Error('This is not a supported Boardy backup file.');
@@ -1875,6 +1921,11 @@ function handleAction(action, target) {
   }
   if (action === 'clear-board-background') { board.background = ''; persist(); applyBoardBackground(board); return renderBoardSettings(); }
   if (action === 'export-backup') return exportWorkspaceBackup();
+  if (action === 'export-board') {
+    const csv = target.dataset.format === 'csv';
+    downloadText(boardExportFilename(board, csv ? 'csv' : 'md'), csv ? boardToCsv(board) : boardToMarkdown(board), csv ? 'text/csv;charset=utf-8' : 'text/markdown;charset=utf-8');
+    return notify(csv ? 'CSV downloaded' : 'Markdown downloaded');
+  }
   if (action === 'shortcuts') { modal = { type: 'shortcuts' }; return renderModal(); }
   if (action === 'toggle-sidebar') { const sidebar = $('#sidebar'); const isOpen = sidebar.classList.toggle('open'); target.setAttribute('aria-expanded', isOpen); return; }
   if (action === 'toggle-sidebar-collapse') { state.sidebarCollapsed = !state.sidebarCollapsed; persist(); return renderApp(); }

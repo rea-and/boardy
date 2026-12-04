@@ -834,3 +834,6 @@
 .theme-choice{color:var(--ink)}
 @media(max-width:520px){.settings-grid.wallpaper-grid{grid-template-columns:repeat(2,1fr)}}
 .theme-preview.system{background:linear-gradient(135deg,#0e1524 0 50%,#eef3f8 50% 100%)}
+
+/* Board export */
+.board-export-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
