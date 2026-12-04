@@ -1280,12 +1280,6 @@ function handleAction(action, target) {
     return;
   }
   if (action === 'revoke-invitation') return revokeBoardInvitation(target.dataset.invitationId);
-  if (action === 'copy-board-link') {
-    const link = $('#share-link').value;
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(() => notify('Board link copied')).catch(() => notify('Select and copy the board link'));
-    else { $('#share-link').select(); document.execCommand('copy'); notify('Board link copied'); }
-    return;
-  }
   if (action === 'logout') return logout();
   if (!modal || modal.type !== 'card') {
     if (action === 'set-theme') { state.theme = target.dataset.theme; setPreferences(); persist(); renderSettings(); }
