@@ -2122,7 +2122,9 @@ function boardExportFilename(board, extension) {
 function exportCardMembers(card, board) {
   return cardMemberIds(card, board).map(memberId => (board.members || []).find(member => member.id === memberId)?.name).filter(Boolean);
 }
-function exportDue(card) { return card.due ? (card.dueHasTime === false ? card.due.slice(0, 10) : new Date(card.due).toISOString()) : ''; }
+// Date-only due dates (no dueHasTime) export as the local calendar date.
+function localDateKey(value) { const date = new Date(value); return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0'); }
+function exportDue(card) { return card.due ? (card.dueHasTime ? new Date(card.due).toISOString() : localDateKey(card.due)) : ''; }
 // Active cards only, in board order, as readable Markdown with GitHub-style task lists.
 function boardToMarkdown(board) {
   const lines = ['# ' + board.title];
@@ -2135,7 +2137,7 @@ function boardToMarkdown(board) {
       lines.push('', '### ' + (card.dueComplete ? '~~' + card.title + '~~' : card.title));
       const meta = [];
       if ((card.labels || []).length) meta.push('Labels: ' + card.labels.map(label => label.name).join(', '));
-      if (card.due) meta.push('Due: ' + (card.dueHasTime === false ? card.due.slice(0, 10) : new Date(card.due).toLocaleString()) + (card.dueComplete ? ' (complete)' : ''));
+      if (card.due) meta.push('Due: ' + (card.dueHasTime ? new Date(card.due).toLocaleString() : localDateKey(card.due)) + (card.dueComplete ? ' (complete)' : ''));
       const members = exportCardMembers(card, board);
       if (members.length) meta.push('Members: ' + members.join(', '));
       if (meta.length) lines.push('', meta.map(item => '- ' + item).join('\n'));
