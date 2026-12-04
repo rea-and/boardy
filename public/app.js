@@ -431,6 +431,112 @@ function persist() {
   if (modal?.type === 'card') setCardSaveStatus('Saving…');
   saveTimer = setTimeout(runSave, 350);
 }
+// The last version of each board the server confirmed. When a save conflicts, the changes made
+// since then are replayed on top of the newer server copy instead of being dropped.
+const serverBoards = new Map();
+function rememberServerBoards(boards, ids = null) {
+  for (const board of boards || []) if (!ids || ids.has(board.id)) serverBoards.set(board.id, JSON.stringify(board));
+}
+const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function itemKey(item) { return item && typeof item === 'object' && item.id ? 'id:' + item.id : 'json:' + JSON.stringify(item); }
+// Three-way merge of an array: local additions and deletions are applied to the remote order,
+// and items edited locally (matched by id) replace their remote copy.
+function mergeItems(base = [], local = [], remote = []) {
+  const baseKeys = new Map(base.map(item => [itemKey(item), item]));
+  const localKeys = new Map(local.map(item => [itemKey(item), item]));
+  const result = remote.filter(item => !(baseKeys.has(itemKey(item)) && !localKeys.has(itemKey(item)))).map(item => {
+    const key = itemKey(item);
+    const mine = localKeys.get(key);
+    return mine && key.startsWith('id:') && !sameValue(mine, baseKeys.get(key)) ? mergeFields(baseKeys.get(key) || {}, mine, item) : item;
+  });
+  local.forEach((item, index) => {
+    const key = itemKey(item);
+    if (baseKeys.has(key) || result.some(entry => itemKey(entry) === key)) return;
+    // Items added at the end (new comments, attachments) stay after everything added elsewhere.
+    const trailing = local.slice(index + 1).every(entry => !baseKeys.has(itemKey(entry)));
+    const before = index ? result.findIndex(entry => itemKey(entry) === itemKey(local[index - 1])) : -1;
+    result.splice(trailing ? result.length : index === 0 ? 0 : before >= 0 ? before + 1 : result.length, 0, item);
+  });
+  return result;
+}
+function mergeFields(base, local, remote, skip = []) {
+  const merged = { ...remote };
+  for (const key of new Set([...Object.keys(base || {}), ...Object.keys(local || {})])) {
+    if (skip.includes(key) || sameValue(local[key], base?.[key])) continue;
+    if (local[key] === undefined) delete merged[key];
+    else if (Array.isArray(local[key]) && local[key].every(item => item && typeof item === 'object')) merged[key] = mergeItems(base?.[key] || [], local[key], remote?.[key] || []);
+    else merged[key] = local[key];
+  }
+  return merged;
+}
+function mergeBoard(base, local, remote) {
+  const merged = mergeFields(base, local, remote, ['lists', 'rev', 'members', 'publicShare', 'id']);
+  const lists = (remote.lists || []).map(list => ({ ...list, cards: [...(list.cards || [])] }));
+  const baseLists = new Map((base.lists || []).map(list => [list.id, list]));
+  const localLists = new Map((local.lists || []).map(list => [list.id, list]));
+  // Lists: deletions, renames and limits, then lists added here.
+  for (let index = lists.length - 1; index >= 0; index -= 1) {
+    const list = lists[index];
+    if (baseLists.has(list.id) && !localLists.has(list.id)) lists.splice(index, 1);
+    else if (localLists.has(list.id) && baseLists.has(list.id)) lists[index] = { ...mergeFields(baseLists.get(list.id), localLists.get(list.id), list, ['cards']), cards: list.cards };
+  }
+  (local.lists || []).forEach((list, index) => {
+    if (baseLists.has(list.id) || lists.some(entry => entry.id === list.id)) return;
+    const before = index ? lists.findIndex(entry => entry.id === local.lists[index - 1].id) : -1;
+    lists.splice(index === 0 ? 0 : before >= 0 ? before + 1 : lists.length, 0, { ...list, cards: [] });
+  });
+  // Cards are matched by id across lists, so moves made here are kept.
+  const where = board => { const map = new Map(); (board.lists || []).forEach(list => (list.cards || []).forEach((card, index) => map.set(card.id, { card, listId: list.id, previous: index ? list.cards[index - 1].id : null }))); return map; };
+  const baseCards = where(base), localCards = where(local);
+  const find = id => { for (const list of lists) { const index = list.cards.findIndex(card => card.id === id); if (index >= 0) return { list, index }; } return null; };
+  for (const [id] of baseCards) if (!localCards.has(id)) { const found = find(id); if (found) found.list.cards.splice(found.index, 1); }
+  for (const list of local.lists || []) for (const card of list.cards || []) {
+    const mine = localCards.get(card.id);
+    const original = baseCards.get(card.id);
+    const found = find(card.id);
+    if (original && original.listId === mine.listId && original.previous === mine.previous && sameValue(original.card, card)) continue;
+    let next = found ? found.list.cards[found.index] : null;
+    if (original && !sameValue(original.card, card)) next = mergeFields(original.card, card, next || original.card);
+    if (!next) next = card;
+    const moved = !original || original.listId !== mine.listId || original.previous !== mine.previous || !found;
+    if (!moved) { found.list.cards[found.index] = next; continue; }
+    if (found) found.list.cards.splice(found.index, 1);
+    const target = lists.find(entry => entry.id === mine.listId) || lists[0];
+    if (!target) continue;
+    const after = mine.previous ? target.cards.findIndex(entry => entry.id === mine.previous) : -1;
+    target.cards.splice(mine.previous ? (after >= 0 ? after + 1 : target.cards.length) : 0, 0, next);
+  }
+  merged.lists = lists;
+  merged.rev = remote.rev;
+  return merged;
+}
+let conflictRetries = 0;
+async function resolveConflicts(ids) {
+  let session;
+  try { session = await api('/api/session'); } catch (error) { if (error.status === 401) return handleSessionExpired(); return refreshWorkspace({ force: true, message: 'Boardy loaded newer changes made elsewhere. Check that your last edit is still there.' }); }
+  if (!session.user) return handleSessionExpired();
+  conflictRetries += 1;
+  if (conflictRetries > 3) { conflictRetries = 0; return refreshWorkspace({ force: true, message: 'Boardy loaded newer changes made elsewhere. Check that your last edit is still there.' }); }
+  let merged = 0;
+  for (const id of ids) {
+    const remote = (session.data.boards || []).find(board => board.id === id);
+    const index = state.boards.findIndex(board => board.id === id);
+    if (!remote || index < 0) continue;
+    const base = serverBoards.has(id) ? JSON.parse(serverBoards.get(id)) : remote;
+    state.boards[index] = mergeBoard(base, state.boards[index], remote);
+    serverBoards.set(id, JSON.stringify(remote));
+    merged += 1;
+  }
+  ensureBoardSlugs(state.boards);
+  const keptModal = modal;
+  const restoreScroll = captureScroll();
+  renderApp();
+  modal = keptModal;
+  if (modal && openCardModal(modal) && !findCardById(currentBoard()?.id, openCardModal(modal).cardId)) modal = null;
+  renderModal();
+  restoreScroll();
+  if (merged) { persist(); notify('Your changes were combined with newer changes made elsewhere'); }
+}
 function applySavedRevisions(revs = {}) {
   state.boards.forEach(board => { if (Number.isInteger(revs[board.id])) board.rev = revs[board.id]; });
 }
@@ -442,6 +548,7 @@ async function runSave(options = {}) {
   saveInFlight = true;
   const sentDeletions = [...deletedBoardIds];
   const body = workspacePayload();
+  const sentBoards = JSON.parse(body).boards;
   let result;
   let failure;
   try { result = await api('/api/data', { method: 'PUT', body, keepalive: Boolean(options.keepalive) && body.length < keepaliveLimitBytes }); }
@@ -451,10 +558,14 @@ async function runSave(options = {}) {
     saveRetry = 0;
     sentDeletions.forEach(id => deletedBoardIds.delete(id));
     applySavedRevisions(result.revs);
-    if (result.conflicts && result.conflicts.length) {
+    const conflicted = new Set(result.conflicts || []);
+    sentBoards.forEach(board => { if (Number.isInteger(result.revs?.[board.id])) board.rev = result.revs[board.id]; });
+    rememberServerBoards(sentBoards.filter(board => !conflicted.has(board.id)));
+    if (conflicted.size) {
       saveQueued = false;
-      return refreshWorkspace({ force: true, message: 'Boardy loaded newer changes made elsewhere. Check that your last edit is still there.' });
+      return resolveConflicts([...conflicted]);
     }
+    conflictRetries = 0;
     if (saveQueued) { saveQueued = false; return runSave(); }
     if (!saveTimer && modal?.type === 'card') setCardSaveStatus('Saved');
     return;
@@ -531,6 +642,7 @@ function resetClientState() {
   saveQueued = false;
   saveRetry = 0;
   deletedBoardIds.clear();
+  serverBoards.clear();
   modal = null;
   dialogModel = null;
   dialogReturnFocus = null;
@@ -554,6 +666,8 @@ function applySession(result) {
   const remembered = rememberedBoardId(result.user.id);
   const selected = routeBoard || boards.find(board => !board.archived && board.id === remembered) || boards.find(board => !board.archived) || boards[0];
   state = { ...state, ...result.data, boards, user: result.user, boardId: selected?.id || null };
+  serverBoards.clear();
+  rememberServerBoards(boards);
   if (selected && !selected.archived) rememberBoard(selected);
   if (selected && !selected.archived && !pendingInvitationToken && routeBoardSlug() !== boardSlug(selected)) updateBoardUrl(selected, true);
   setPreferences();
