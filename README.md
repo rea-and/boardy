@@ -495,7 +495,7 @@ sudo systemctl restart boardy
 curl -fsS http://127.0.0.1:4173/api/health
 ~~~
 
-After an update, hard-refresh the browser if cached JavaScript is still displayed.
+Boardy serves its page, script and styles with `Cache-Control: no-cache` and an ETag, so browsers load a new version on the next page load after an update. Open tabs pick it up when reloaded. A reverse proxy in front of Boardy should pass these headers through rather than cache the files itself.
 
 ## Data, backups, and restore
 
@@ -595,7 +595,7 @@ Common issues:
 - The log shows 401: the secure session cookie is missing or expired. Confirm HTTPS is active and NODE_ENV=production is set.
 - The log shows 404 for /boardy/api/data: check the path-specific proxy rules and reload Apache or Nginx.
 - The log shows 500: inspect the Boardy journal immediately after reproducing the action.
-- The page is stale after an update: run the deployment command, then hard-refresh with Ctrl+Shift+R.
+- The page is stale after an update: reload the tab. If it stays stale, check that a reverse proxy or CDN isn't caching `app.js` or `styles.css`, and hard-refresh with Ctrl+Shift+R once after upgrading from a version without revalidation headers.
 - The app starts but data appears missing: confirm that the service uses the intended BOARDY_DATA_DIR and that the backup volume or directory has not changed.
 
 ## First use

@@ -36,6 +36,13 @@ function check(label, ok, detail = '') {
 try {
   for (let i = 0; i < 50; i += 1) { try { if ((await fetch(base + '/api/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
   check('health', (await call('/api/health')).status === 200);
+  {
+    const script = await fetch(base + '/app.js');
+    check('static files are revalidated on each load', script.status === 200 && script.headers.get('cache-control') === 'no-cache' && script.headers.get('etag'));
+    check('unchanged static file returns 304', (await fetch(base + '/app.js', { headers: { 'if-none-match': script.headers.get('etag') } })).status === 304);
+    const page = await fetch(base + '/some-board');
+    check('app page is revalidated too', page.status === 200 && page.headers.get('cache-control') === 'no-cache');
+  }
   const reg = await call('/api/register', 'POST', { name: 'Test User', email: 'test@example.com', password: 'password123' });
   check('register', reg.status === 201);
   const boards = reg.json.data.boards;

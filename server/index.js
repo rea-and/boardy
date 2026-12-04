@@ -468,10 +468,18 @@ function recordAuthFailure(address) {
 function clearAuthFailures(address) {
   authAttempts.delete(address);
 }
-function respondApp(res) {
-  const file = path.join(publicDir, 'index.html');
-  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+// Static files are revalidated on every load (no-cache plus an ETag), so browsers pick up a
+// new deployment right away and get a cheap 304 when nothing changed.
+function sendStatic(req, res, file, contentType) {
+  const stat = fs.statSync(file);
+  const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+  const headers = { 'content-type': contentType, 'cache-control': 'no-cache', etag, 'last-modified': stat.mtime.toUTCString() };
+  if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
+  res.writeHead(200, headers);
   fs.createReadStream(file).pipe(res);
+}
+function respondApp(req, res) {
+  sendStatic(req, res, path.join(publicDir, 'index.html'), 'text/html; charset=utf-8');
 }
 
 const server = http.createServer(async (req, res) => {
@@ -889,8 +897,8 @@ const server = http.createServer(async (req, res) => {
     const safePath = path.normalize(path.join(publicDir, requested));
     if (!safePath.startsWith(publicDir + path.sep)) return sendJson(res, 403, { error: 'Forbidden' });
     const ext = path.extname(safePath); const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
-    if (fs.existsSync(safePath) && fs.statSync(safePath).isFile()) { res.writeHead(200, { 'content-type': `${types[ext] || 'application/octet-stream'}; charset=utf-8` }); return fs.createReadStream(safePath).pipe(res); }
-    return respondApp(res);
+    if (fs.existsSync(safePath) && fs.statSync(safePath).isFile()) return sendStatic(req, res, safePath, `${types[ext] || 'application/octet-stream'}; charset=utf-8`);
+    return respondApp(req, res);
   } catch (error) {
     if (error.status === 400 || error.status === 413) return sendJson(res, error.status, { error: error.message }, error.status === 413 ? { connection: 'close' } : {});
     console.error(error);
