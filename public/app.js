@@ -146,6 +146,13 @@ const labelColors = [
   { id: 'teal', name: 'Teal' }, { id: 'green', name: 'Green' }, { id: 'blue', name: 'Blue' }, { id: 'violet', name: 'Violet' },
   { id: 'pink', name: 'Pink' }, { id: 'red', name: 'Red' }, { id: 'amber', name: 'Amber' }, { id: 'slate', name: 'Slate' }
 ];
+const boardTemplates = [
+  { id: 'basic', name: 'Simple', description: 'To do, In progress, Done', lists: ['To do', 'In progress', 'Done'] },
+  { id: 'kanban', name: 'Kanban', description: 'Backlog through review to done', lists: ['Backlog', 'To do', 'Doing', 'Review', 'Done'] },
+  { id: 'weekly', name: 'Weekly plan', description: 'One list per weekday', lists: ['This week', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Done'] },
+  { id: 'bugs', name: 'Bug triage', description: 'New reports to fixed', lists: ['New', 'Confirmed', 'In progress', 'Fixed', 'Won’t fix'] },
+  { id: 'blank', name: 'Blank', description: 'Start with no lists', lists: [] }
+];
 const backupFormat = 'boardy-backup';
 const backupVersion = 1;
 const maxBackupBytes = 7_000_000;
@@ -1270,6 +1277,62 @@ function renderBoardLabelsModal() {
   const rows = labels.length ? labels.map(label => '<div class="board-label-row"><span class="label ' + esc(label.color) + '">' + esc(label.name) + '</span><span class="board-label-count">' + label.count + (label.count === 1 ? ' card' : ' cards') + '</span><div class="label-color-picker">' + labelColors.map(color => '<button type="button" class="label-color-swatch ' + color.id + (label.color === color.id ? ' selected' : '') + '" data-action="recolor-label" data-key="' + esc(label.key) + '" data-color="' + color.id + '" aria-pressed="' + (label.color === color.id) + '" aria-label="' + color.name + ' for ' + esc(label.name) + '" title="' + color.name + '"></button>').join('') + '</div><button class="ghost-btn" data-action="rename-label" data-key="' + esc(label.key) + '">Rename</button><button class="ghost-btn board-label-delete" data-action="delete-label" data-key="' + esc(label.key) + '">Delete</button></div>').join('') : '<div class="empty"><strong>No labels yet</strong><span>Add a label from any card to see it here.</span></div>';
   $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small modal--labels" data-stop><div class="modal-head"><h2>Board labels</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p class="modal-hint">Changes apply to every card on this board, including archived cards.</p><div class="board-label-list">' + rows + '</div></div><div class="modal-form-footer"><button class="primary-btn close" data-action="close-modal">Done</button></div></div></div>';
 }
+function ownerMemberProfile() { return { id: state.user.id, name: state.user.name, initials: state.user.avatar || initials(state.user.name), color: '#17b897', role: 'owner' }; }
+function addBoardToWorkspace(newBoard) {
+  state.boards.push(newBoard);
+  ensureBoardSlugs(state.boards);
+  state.boardId = newBoard.id;
+  state.view = 'board';
+  state.labelFilter = []; state.memberFilter = [];
+  rememberBoard(newBoard);
+  updateBoardUrl(newBoard);
+  persist();
+  modal = null;
+  renderApp();
+}
+function renderCreateBoardModal() {
+  const options = boardTemplates.map(template => '<label class="template-option ' + (modal.template === template.id ? 'selected' : '') + '"><input type="radio" name="board-template" value="' + template.id + '" ' + (modal.template === template.id ? 'checked' : '') + ' /><span><strong>' + esc(template.name) + '</strong><small>' + esc(template.description) + '</small></span></label>').join('');
+  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>Create a board</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><form class="modal-form" id="create-board-form"><div class="modal-body"><div class="field"><label for="create-board-title">Board name</label><input class="inline-input" id="create-board-title" placeholder="e.g. Product launch" autocomplete="off" required value="' + esc(modal.title || '') + '" /></div><fieldset class="template-options"><legend class="modal-label">Start from</legend>' + options + '</fieldset></div><div class="modal-form-footer"><button type="button" class="ghost-btn close" data-action="close-modal">Cancel</button><button type="submit" class="primary-btn">Create board</button></div></form></div></div>';
+  $('#create-board-title').addEventListener('input', event => { modal.title = event.target.value; });
+  $('#modal-root').querySelectorAll('input[name="board-template"]').forEach(input => input.addEventListener('change', () => { modal.template = input.value; $('#modal-root').querySelectorAll('.template-option').forEach(option => option.classList.toggle('selected', option.contains(input))); }));
+  $('#create-board-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const title = $('#create-board-title').value.trim().slice(0, 160);
+    if (!title) return;
+    const template = boardTemplates.find(item => item.id === modal.template) || boardTemplates[0];
+    addBoardToWorkspace({ id: uid('board'), title, description: '', color: '#8f7aea', background: 'aurora', starred: false, members: [ownerMemberProfile()], lists: template.lists.map(name => ({ id: uid('list'), title: name, cards: [] })) });
+    notify('Board created');
+  });
+  $('#create-board-title').focus();
+}
+function renderDuplicateBoardModal() {
+  const board = currentBoard();
+  const cardCount = allCards(board).length;
+  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>Duplicate board</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><form class="modal-form" id="duplicate-board-form"><div class="modal-body"><div class="field"><label for="duplicate-board-title">New board name</label><input class="inline-input" id="duplicate-board-title" autocomplete="off" required value="' + esc(board.title + ' (copy)') + '" /></div><label class="public-share-toggle duplicate-include-cards"><input id="duplicate-include-cards" type="checkbox" ' + (cardCount ? 'checked' : 'disabled') + ' /><span><strong>Include ' + cardCount + (cardCount === 1 ? ' card' : ' cards') + '</strong><small>Copies keep descriptions, labels, checklists, due dates and attachments. Comments, archived cards, members and sharing are not copied.</small></span></label></div><div class="modal-form-footer"><button type="button" class="ghost-btn close" data-action="close-modal">Cancel</button><button type="submit" class="primary-btn">Duplicate</button></div></form></div></div>';
+  $('#duplicate-board-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const title = $('#duplicate-board-title').value.trim().slice(0, 160);
+    if (!title) return;
+    const includeCards = $('#duplicate-include-cards').checked;
+    const stamp = new Date().toISOString();
+    const copy = {
+      id: uid('board'), title, description: board.description || '', color: board.color, background: board.background, starred: false, members: [ownerMemberProfile()],
+      lists: board.lists.map(list => ({ id: uid('list'), title: list.title, cards: includeCards ? liveCards(list).map(card => {
+        const cloned = JSON.parse(JSON.stringify(card));
+        return { ...cloned, id: uid('card'), comments: [], members: [], createdAt: stamp, updatedAt: undefined };
+      }) : [] }))
+    };
+    copy.lists.forEach(list => list.cards.forEach(card => delete card.updatedAt));
+    state.boards.push(copy);
+    const fits = workspaceFits();
+    state.boards.pop();
+    if (!fits) return notify(workspaceFullMessage);
+    addBoardToWorkspace(copy);
+    notify('Board duplicated');
+  });
+  $('#duplicate-board-title').focus();
+  $('#duplicate-board-title').select();
+}
 function renderListMenuModal() {
   const board = currentBoard();
   const list = board.lists.find(item => item.id === modal.listId);
@@ -1468,6 +1531,8 @@ function renderModal() {
   if (modal.type === 'due') { renderDueModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'transfer-card') { renderMoveCardModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'board-labels') { renderBoardLabelsModal(); finishModalRender(previousModel, focusRef); return; }
+  if (modal.type === 'create-board') { renderCreateBoardModal(); finishModalRender(previousModel, focusRef); return; }
+  if (modal.type === 'duplicate-board') { renderDuplicateBoardModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'list-menu') { renderListMenuModal(); finishModalRender(previousModel, focusRef); return; }
   const board = currentBoard();
   const selected = selectedCard(); const card = selected.card; const list = selected.list;
@@ -1588,7 +1653,7 @@ function renderBoardSettings() {
   $('#modal-root .modal-head h2').textContent = 'Board Settings';
   if (hasBackground) $('#board-background-preview').style.backgroundImage = 'url("' + board.background + '")';
   $('#board-background-input').addEventListener('change', handleBoardBackground);
-  $('#modal-root .modal-body').insertAdjacentHTML('beforeend', '<div class="modal-label">Board actions</div><div class="board-danger-actions"><button class="secondary-btn" data-action="archive-board">Archive board</button><button class="danger-btn" data-action="delete-board">Delete board</button></div>');
+  $('#modal-root .modal-body').insertAdjacentHTML('beforeend', '<div class="modal-label">Board actions</div><div class="board-danger-actions"><button class="secondary-btn" data-action="duplicate-board">Duplicate board</button><button class="secondary-btn" data-action="archive-board">Archive board</button><button class="danger-btn" data-action="delete-board">Delete board</button></div>');
 }
 function renderArchivedBoards() {
   const archived = state.boards.filter(board => board.archived);
@@ -1673,8 +1738,9 @@ async function handleBackupImport(event) {
 
 function handleAction(action, target) {
   const board = currentBoard();
-  if (!board) return;
-  if (!canManageBoard(board) && ['board-settings', 'change-board-color', 'rename-board', 'edit-board-description', 'toggle-star', 'archive-board', 'delete-board', 'invite', 'clear-board-background'].includes(action)) return notify('Only the board owner can do that');
+  // With no active board (an empty or fully archived workspace) only workspace-level actions apply.
+  if (!board && !['add-board', 'archived-boards', 'unarchive-board', 'delete-board', 'close-modal', 'settings', 'account', 'logout', 'export-backup', 'set-theme', 'set-wallpaper', 'sign-out-others', 'delete-account', 'shortcuts'].includes(action)) return;
+  if (!canManageBoard(board) && ['board-settings', 'change-board-color', 'rename-board', 'edit-board-description', 'toggle-star', 'archive-board', 'delete-board', 'duplicate-board', 'invite', 'clear-board-background'].includes(action)) return notify('Only the board owner can do that');
   if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'list-menu', 'delete-list', 'sort-list', 'manage-labels', 'recolor-label', 'rename-label', 'delete-label', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'toggle-hide-checked', 'check-to-card', 'add-label', 'remove-label', 'composer-submit', 'composer-cancel', 'composer-paste-split', 'composer-paste-join', 'set-due', 'clear-due', 'toggle-due-complete', 'add-member', 'toggle-member', 'duplicate-card', 'transfer-card', 'delete-card', 'archive-card', 'restore-card', 'remove-attachment', 'make-cover', 'hide-cover', 'add-comment', 'edit-comment', 'save-comment', 'cancel-comment', 'delete-comment'].includes(action)) return;
   if (action === 'open-card') { const returnTo = modal?.type === 'archived-cards' ? modal : null; openCard(target.dataset.id, target.dataset.list); if (returnTo) modal.previousModal = returnTo; return; }
   if (action === 'archived-cards') { modal = { type: 'archived-cards' }; return renderModal(); }
@@ -1774,10 +1840,8 @@ function handleAction(action, target) {
   if (action === 'home' || action === 'starred') { $('#sidebar')?.classList.remove('open'); state.view = action; state.query = ''; state.onlyStarred = false; state.onlyDue = false; return renderApp(); }
   if (action === 'due-filter') { state.view = 'board'; state.onlyDue = !state.onlyDue; return renderApp(); }
   if (action === 'starred-filter') { state.view = 'board'; state.onlyStarred = !state.onlyStarred; return renderApp(); }
-  if (action === 'add-board') return openInputModal({ heading: 'Create a board', label: 'Board name', placeholder: 'e.g. Product launch', submitLabel: 'Create board', onSubmit: title => {
-    const newBoard = { id: uid('board'), title, description: '', color: '#8f7aea', background: 'aurora', starred: false, members: [{ id: state.user.id, name: state.user.name, initials: state.user.avatar || initials(state.user.name), color: '#17b897', role: 'owner' }], lists: [{ id: uid('list'), title: 'To do', cards: [] }, { id: uid('list'), title: 'In progress', cards: [] }, { id: uid('list'), title: 'Done', cards: [] }] };
-    state.boards.push(newBoard); ensureBoardSlugs(state.boards); state.boardId = newBoard.id; state.view = 'board'; rememberBoard(newBoard); updateBoardUrl(newBoard); persist(); renderApp();
-  }});
+  if (action === 'add-board') { modal = { type: 'create-board', template: 'basic' }; return renderModal(); }
+  if (action === 'duplicate-board') { modal = { type: 'duplicate-board', previousModal: modal, includeCards: true }; return renderModal(); }
   if (action === 'rename-board') return openInputModal({ heading: 'Rename board', label: 'Board name', value: board.title, submitLabel: 'Save changes', onSubmit: title => { board.title = title; persist(); renderApp(); }});
   if (action === 'edit-board-description') return openInputModal({ heading: 'Describe this board', label: 'Board description', value: board.description || '', placeholder: 'What is this board for?', submitLabel: 'Save description', onSubmit: description => { board.description = description; persist(); renderApp(); }});
   if (action === 'toggle-star') { board.starred = !board.starred; persist(); return renderApp(); }
@@ -2084,7 +2148,7 @@ document.addEventListener('click', event => {
   if (!target) return;
   if (target.dataset.action === 'close-modal' && event.target.closest('[data-stop]') && !event.target.classList.contains('close')) return;
   if (window.innerWidth <= 900 && sidebar?.classList.contains('open') && target.closest('#sidebar') && target.dataset.action !== 'toggle-sidebar') { sidebar.classList.remove('open'); $('[data-action="toggle-sidebar"]')?.setAttribute('aria-expanded', 'false'); }
-  if (!modal && ['open-card', 'open-overview-card', 'settings', 'board-settings', 'archived-boards', 'add-board', 'change-board-color', 'rename-board', 'edit-board-description', 'add-list', 'rename-list', 'list-menu', 'archived-cards', 'account', 'board-filters', 'add-card-top', 'share', 'invite', 'shortcuts', 'delete-board'].includes(target.dataset.action)) dialogReturnFocus = target;
+  if (!modal && ['open-card', 'open-overview-card', 'settings', 'board-settings', 'archived-boards', 'add-board', 'change-board-color', 'rename-board', 'edit-board-description', 'add-list', 'rename-list', 'list-menu', 'archived-cards', 'account', 'board-filters', 'duplicate-board', 'add-card-top', 'share', 'invite', 'shortcuts', 'delete-board'].includes(target.dataset.action)) dialogReturnFocus = target;
   handleAction(target.dataset.action, target);
 });
 document.addEventListener('keydown', event => {

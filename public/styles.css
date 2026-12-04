@@ -796,3 +796,14 @@
 .card-dates{color:var(--muted-2);text-transform:none;letter-spacing:0;font-weight:500;font-size:11px}
 .list-sort-options{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .list-sort-options .secondary-btn{cursor:pointer;font-size:13px;padding:8px 10px}
+
+/* Board templates and duplication */
+.template-options{border:0;margin:14px 0 0;padding:0;display:grid;gap:6px}
+.template-options legend{padding:0;margin:0 0 8px}
+.template-option{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);cursor:pointer}
+.template-option.selected{border-color:var(--teal);background:var(--surface-3)}
+.template-option input{accent-color:var(--teal);margin:0}
+.template-option strong{display:block;font-size:13px}
+.template-option small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.duplicate-include-cards{margin-top:14px}
+.board-danger-actions{flex-wrap:wrap}
