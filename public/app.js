@@ -1579,6 +1579,13 @@ function renderActivityModal() {
   else body = '<ol class="activity-list">' + modal.entries.map(entry => '<li class="activity-entry"><span class="activity-text"><strong>' + esc(activityActor(entry, board)) + '</strong> ' + activitySentence(entry, board, forCard) + '</span><time datetime="' + esc(entry.at) + '" title="' + esc(new Date(entry.at).toLocaleString()) + '">' + esc(timeAgo(entry.at)) + '</time></li>').join('') + '</ol>';
   $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small activity-modal" data-stop><div class="modal-head"><h2>' + title + '</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body">' + body + '</div></div></div>';
 }
+// j/k keyboard focus: moves within the focused card's list, or starts at the first card.
+function focusAdjacentCard(current, step) {
+  if (!current) return $('.columns .column:not(.column--collapsed) .card[data-id]')?.focus();
+  const cards = [...(current.closest('.column')?.querySelectorAll('.card[data-id]') || [])];
+  const next = cards[cards.indexOf(current) + step];
+  if (next) next.focus();
+}
 function renderListMenuModal() {
   const board = currentBoard();
   const list = board.lists.find(item => item.id === modal.listId);
@@ -1611,7 +1618,7 @@ function renderListMenuModal() {
   });
 }
 function renderShortcutsModal() {
-  const rows = [['?', 'Show keyboard shortcuts'], [modKey + ' K', 'Focus card search'], ['/', 'Focus card search'], ['N', 'Create a card'], ['L', 'Create a list'], ['S', 'Open workspace settings'], ['Esc', 'Close the current dialog'], [modKey + ' Enter', 'Post or save a comment']];
+  const rows = [['?', 'Show keyboard shortcuts'], [modKey + ' K', 'Focus card search'], ['/', 'Focus card search'], ['N', 'Create a card'], ['L', 'Create a list'], ['S', 'Open workspace settings'], ['J / K', 'Focus the next or previous card'], ['E or Enter', 'Open the focused card'], ['[ / ]', 'Move the focused card to the previous or next list'], ['Esc', 'Close the current dialog'], [modKey + ' Enter', 'Post or save a comment']];
   $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>Keyboard shortcuts</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p class="modal-hint">Shortcuts stay out of the way while you are typing in a field.</p><div class="shortcut-list">' + rows.map(row => '<div class="shortcut-row"><span>' + esc(row[1]) + '</span><kbd>' + esc(row[0]) + '</kbd></div>').join('') + '</div></div><div class="modal-form-footer"><button class="primary-btn close" data-action="close-modal">Done</button></div></div></div>';
 }
 function wireDragAndDrop() {
@@ -2531,7 +2538,16 @@ document.addEventListener('keydown', event => {
   if (key === '?' ) { event.preventDefault(); modal = { type: 'shortcuts' }; return renderModal(); }
   if (key === '/') { event.preventDefault(); return $('#search') && $('#search').focus(); }
   if (key === 'n' && canCreate) { event.preventDefault(); return openCardCreateModal(); }
-  if (key === 'l' && canCreate) return openInputModal({ heading: 'Add a list', label: 'List name', placeholder: 'e.g. Ready for review', submitLabel: 'Add list', onSubmit: title => { currentBoard().lists.push({ id: uid('list'), title, cards: [] }); persist(); renderBoardOnly(); } });
+  const focusedCard = event.target.closest?.('.columns .card[data-id]');
+  if (key === 'j' || key === 'k') { event.preventDefault(); return focusAdjacentCard(focusedCard, key === 'j' ? 1 : -1); }
+  if (key === 'e' && focusedCard) { event.preventDefault(); return openCard(focusedCard.dataset.id, focusedCard.dataset.list); }
+  if ((event.key === '[' || event.key === ']') && focusedCard && canCreate) {
+    event.preventDefault();
+    const cardId = focusedCard.dataset.id;
+    handleAction(event.key === '[' ? 'move-card-left' : 'move-card-right', focusedCard);
+    return requestAnimationFrame(() => $('.columns .card[data-id="' + CSS.escape(cardId) + '"]')?.focus());
+  }
+  if (key === 'l' && canCreate) { event.preventDefault(); return openInputModal({ heading: 'Add a list', label: 'List name', placeholder: 'e.g. Ready for review', submitLabel: 'Add list', onSubmit: title => { currentBoard().lists.push({ id: uid('list'), title, cards: [] }); persist(); renderBoardOnly(); } }); }
   if (key === 's') { event.preventDefault(); modal = { type: 'settings' }; return renderModal(); }
 });
 // Save before the tab is hidden or closed, and pick up changes made elsewhere

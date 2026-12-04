@@ -638,8 +638,11 @@ Common issues:
 | `N` | Create a card (editors and owners) |
 | `L` | Create a list (editors and owners) |
 | `S` | Open workspace settings |
+| `J` / `K` | Focus the next or previous card in a list (starts at the first card) |
+| `E` or `Enter` | Open the focused card |
+| `[` / `]` | Move the focused card to the previous or next list (editors and owners) |
 | `Esc` | Close the current dialog |
-| `⌘/Ctrl Enter` | Post a card comment |
+| `⌘/Ctrl Enter` | Post a card comment, or save one you are editing |
 | `Enter` / `Esc` in a checklist field | Add or save the item / cancel the edit |
 
 ## Security notes
