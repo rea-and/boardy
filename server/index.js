@@ -257,6 +257,52 @@ function writeStore(target = store) {
 const store = readStore();
 store.sessions = store.sessions && typeof store.sessions === 'object' ? store.sessions : {};
 store.users = Array.isArray(store.users) ? store.users : [];
+store.activity = store.activity && typeof store.activity === 'object' && !Array.isArray(store.activity) ? store.activity : {};
+
+// Board activity is recorded by the server from what each accepted save changed, so it can't
+// be edited by clients. Each board keeps its most recent entries.
+const activityLimit = 300;
+const activityPerSave = 40;
+function boardCardIndex(board) {
+  const index = new Map();
+  for (const list of board?.lists || []) for (const card of list.cards || []) index.set(card.id, { card, listId: list.id, listTitle: String(list.title || '') });
+  return index;
+}
+function clip(value, length = 140) { const text = String(value ?? '').replace(/\s+/g, ' ').trim(); return text.length > length ? text.slice(0, length - 1) + '…' : text; }
+function diffBoardActivity(before, after) {
+  const events = [];
+  const beforeLists = new Map((before.lists || []).map(list => [list.id, list]));
+  const afterLists = new Map((after.lists || []).map(list => [list.id, list]));
+  for (const [listId, list] of afterLists) {
+    const old = beforeLists.get(listId);
+    if (!old) events.push({ type: 'list-added', listTitle: clip(list.title) });
+    else if (old.title !== list.title) events.push({ type: 'list-renamed', from: clip(old.title), to: clip(list.title) });
+  }
+  for (const [listId, list] of beforeLists) if (!afterLists.has(listId)) events.push({ type: 'list-deleted', listTitle: clip(list.title) });
+  const beforeCards = boardCardIndex(before);
+  const afterCards = boardCardIndex(after);
+  for (const [cardId, entry] of afterCards) {
+    const { card } = entry;
+    const base = { cardId, cardTitle: clip(card.title), listTitle: clip(entry.listTitle) };
+    const old = beforeCards.get(cardId);
+    if (!old) { events.push({ type: 'card-created', ...base }); continue; }
+    if (old.card.title !== card.title) events.push({ type: 'card-renamed', ...base, from: clip(old.card.title) });
+    if (old.listId !== entry.listId) events.push({ type: 'card-moved', ...base, from: clip(old.listTitle) });
+    if (Boolean(old.card.archived) !== Boolean(card.archived)) events.push({ type: card.archived ? 'card-archived' : 'card-restored', ...base });
+    if (!old.card.dueComplete && card.dueComplete) events.push({ type: 'card-completed', ...base });
+    const oldComments = new Set((old.card.comments || []).map(comment => comment.id || JSON.stringify(comment)));
+    for (const comment of card.comments || []) if (!oldComments.has(comment.id || JSON.stringify(comment))) events.push({ type: 'comment-added', ...base, text: clip(comment.text) });
+  }
+  for (const [cardId, entry] of beforeCards) if (!afterCards.has(cardId)) events.push({ type: 'card-deleted', cardId, cardTitle: clip(entry.card.title), listTitle: clip(entry.listTitle) });
+  return events;
+}
+function recordActivity(boardId, actor, events) {
+  if (!events.length) return;
+  const at = now();
+  const kept = events.length > activityPerSave ? [...events.slice(0, activityPerSave - 1), { type: 'bulk-change', count: events.length - activityPerSave + 1 }] : events;
+  const entries = kept.map(event => ({ id: id('activity'), at, actorId: actor.id, actorName: actor.name, ...event }));
+  store.activity[boardId] = [...entries.reverse(), ...(store.activity[boardId] || [])].slice(0, activityLimit);
+}
 // Expired sessions and used or expired reset links have no further use; drop them so the store
 // doesn't grow forever. Runs at startup and whenever a session is created.
 function pruneExpired(target = store) {
@@ -517,7 +563,7 @@ const server = http.createServer(async (req, res) => {
           const ownerBoard = owner && (owner.data?.boards || []).find(board => board.id === membership.boardId);
           if (!ownerBoard) continue;
           const merged = mergeIncomingBoard(ownerBoard, incoming, conflicts);
-          if (merged !== ownerBoard) owner.data.boards = (owner.data.boards || []).map(board => board.id === ownerBoard.id ? merged : board);
+          if (merged !== ownerBoard) { owner.data.boards = (owner.data.boards || []).map(board => board.id === ownerBoard.id ? merged : board); recordActivity(merged.id, user, diffBoardActivity(ownerBoard, merged)); }
           revs[merged.id] = boardRev(merged);
           continue;
         }
@@ -526,6 +572,8 @@ const server = http.createServer(async (req, res) => {
         seenOwned.add(incoming.id);
         const existing = existingOwned.find(board => board.id === incoming.id);
         const merged = existing ? mergeIncomingBoard(existing, incoming, conflicts) : { ...stripClientBoard(incoming), rev: 1 };
+        if (!existing) recordActivity(merged.id, user, [{ type: 'board-created', boardTitle: clip(merged.title) }]);
+        else if (merged !== existing) recordActivity(merged.id, user, diffBoardActivity(existing, merged));
         nextOwned.push(merged);
         revs[merged.id] = boardRev(merged);
       }
@@ -534,9 +582,19 @@ const server = http.createServer(async (req, res) => {
         nextOwned.push(existing);
         conflicts.push(existing.id);
       }
+      for (const existing of existingOwned) if (!nextOwned.some(board => board.id === existing.id)) delete store.activity[existing.id];
       user.data = { ...user.data, boards: nextOwned, memberships, theme: validThemes.has(body.theme) ? body.theme : 'dark', wallpaper: String(body.wallpaper || 'aurora').slice(0, 2_000_000), sidebarCollapsed: Boolean(body.sidebarCollapsed) };
       writeStore(store);
       return sendJson(res, 200, { ok: true, revs, conflicts });
+    }
+    const activityMatch = url.pathname.match(/^\/api\/boards\/([^/]+)\/activity$/);
+    if (activityMatch && req.method === 'GET') {
+      const user = currentUser(req, store); if (!user) return sendJson(res, 401, { error: 'Please sign in again.' });
+      const boardId = decodeURIComponent(activityMatch[1]);
+      if (!findOwnedBoard(user, boardId) && !membershipsFor(user).some(membership => membership.boardId === boardId)) return sendJson(res, 404, { error: 'Board not found or you do not have access.' });
+      const cardId = url.searchParams.get('card');
+      const entries = (store.activity[boardId] || []).filter(entry => !cardId || entry.cardId === cardId);
+      return sendJson(res, 200, { activity: entries.slice(0, 100) });
     }
     if (url.pathname === '/api/revisions' && req.method === 'GET') {
       const user = currentUser(req, store); if (!user) return sendJson(res, 401, { error: 'Please sign in again.' });
@@ -569,6 +627,7 @@ const server = http.createServer(async (req, res) => {
       if (!Array.isArray(list.cards)) list.cards = [];
       list.cards.push(card);
       board.rev = boardRev(board) + 1;
+      recordActivity(board.id, user, [{ type: 'card-created', cardId: card.id, cardTitle: clip(card.title), listTitle: clip(list.title), via: 'extension' }]);
       writeStore(store);
       return sendJson(res, 201, { card: { id: card.id, title: card.title } });
     }
@@ -661,7 +720,8 @@ const server = http.createServer(async (req, res) => {
         const board = owner && findOwnedBoard(owner, membership.boardId);
         return board ? { boardId: board.id, boardTitle: board.title, ownerName: owner.name, role: normalizeRole(membership.role), acceptedAt: membership.acceptedAt } : null;
       }).filter(Boolean);
-      const body = { format: 'boardy-account-export', version: 1, exportedAt: now(), account: { ...safeUser(user), createdAt: user.createdAt }, workspace: settings, sharedWithMe };
+      const activity = Object.fromEntries((user.data?.boards || []).filter(board => store.activity[board.id]).map(board => [board.id, store.activity[board.id]]));
+      const body = { format: 'boardy-account-export', version: 1, exportedAt: now(), account: { ...safeUser(user), createdAt: user.createdAt }, workspace: settings, sharedWithMe, activity };
       const filename = `boardy-account-${now().slice(0, 10)}.json`;
       return sendJson(res, 200, body, { 'content-disposition': `attachment; filename="${filename}"` });
     }
@@ -672,6 +732,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       if (!passwordMatches(String(body.password || ''), user)) { recordAuthFailure(address); return sendJson(res, 403, { error: 'Your password is incorrect.' }); }
       const ownedBoardIds = new Set((user.data?.boards || []).map(board => board.id));
+      for (const boardId of ownedBoardIds) delete store.activity[boardId];
       store.users = store.users.filter(candidate => candidate.id !== user.id);
       for (const other of store.users) {
         // Members lose access to the deleted owner's boards, and the deleted user leaves everyone else's.

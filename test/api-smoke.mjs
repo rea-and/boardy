@@ -57,6 +57,24 @@ try {
   let session = await call('/api/session');
   const stored = session.json.data.boards.find(item => item.id === board.id);
   check('extension card survived stale save', stored.lists[0].cards.some(card => card.title === 'From extension'));
+  {
+    const copy = JSON.parse(JSON.stringify(stored));
+    const moving = copy.lists[0].cards.find(card => card.title === 'From extension');
+    copy.lists[0].cards = copy.lists[0].cards.filter(card => card !== moving);
+    copy.lists[1].cards.push({ ...moving, title: 'Clipped page', comments: [{ id: 'comment_api', text: 'Looks good', author: 'Test User' }] });
+    const activityPut = await call('/api/data', 'PUT', { boards: [copy], theme: 'dark', wallpaper: 'aurora' });
+    check('activity save accepted', activityPut.json.conflicts.length === 0);
+    const activity = (await call(`/api/boards/${board.id}/activity`)).json.activity;
+    const types = activity.map(entry => entry.type);
+    check('activity records extension card, move, rename and comment', ['card-created', 'card-moved', 'card-renamed', 'comment-added'].every(type => types.includes(type)), types.join());
+    check('activity names the actor', activity.every(entry => entry.actorName === 'Test User' && entry.at));
+    check('extension card marked', activity.some(entry => entry.type === 'card-created' && entry.via === 'extension'));
+    const cardOnly = (await call(`/api/boards/${board.id}/activity?card=${moving.id}`)).json.activity;
+    check('card history filter', cardOnly.length >= 4 && cardOnly.every(entry => entry.cardId === moving.id));
+    check('activity of an unknown board is not found', (await call('/api/boards/board_nope/activity')).status === 404);
+    session = await call('/api/session');
+    Object.assign(stored, session.json.data.boards.find(item => item.id === board.id));
+  }
   put = await call('/api/data', 'PUT', { boards: [stored, { id: 'board_new1', title: 'New', lists: [] }], theme: 'dark', wallpaper: 'aurora' });
   check('new board saved at rev 1', put.json.revs.board_new1 === 1);
   put = await call('/api/data', 'PUT', { boards: [stored], theme: 'dark', wallpaper: 'aurora' });
