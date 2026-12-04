@@ -8,7 +8,6 @@ const normalizeUrl = raw => {
   const url = trailing ? raw.slice(0, -trailing.length) : raw;
   return { href: url.startsWith('www.') ? 'https://' + url : url, trailing };
 };
-const extractUrls = (value = '') => Array.from(String(value).matchAll(urlPattern), match => normalizeUrl(match[0])).filter((link, index, links) => links.findIndex(item => item.href === link.href) === index).slice(0, 5);
 const linkify = (value = '') => esc(value).replace(urlPattern, raw => {
   const { href, trailing } = normalizeUrl(raw);
   return '<a class="text-link" href="' + href + '" target="_blank" rel="noopener noreferrer">' + href + '</a>' + trailing;
@@ -18,6 +17,62 @@ const linkifyPreview = (value = '') => esc(value).replace(urlPattern, raw => {
   const display = href.length > 48 ? href.slice(0, 45) + '…' : href;
   return '<a class="text-link" href="' + href + '" target="_blank" rel="noopener noreferrer" title="' + href + '">' + display + '</a>' + trailing;
 });
+// A small Markdown subset for descriptions and comments. The text is escaped first, so the only
+// tags in the output are the ones added here; links reuse the same safe http(s) pattern as linkify.
+function renderMarkdownInline(escaped) {
+  const tokens = [];
+  const hold = html => '\u0000' + (tokens.push(html) - 1) + '\u0000';
+  let out = escaped.replace(/`([^`\n]+)`/g, (match, code) => hold('<code>' + code + '</code>'));
+  out = out.replace(urlPattern, raw => {
+    const { href, trailing } = normalizeUrl(raw);
+    return hold('<a class="text-link" href="' + href + '" target="_blank" rel="noopener noreferrer">' + href + '</a>') + trailing;
+  });
+  out = out.replace(/\*\*(?=\S)([^*\n]*?\S)\*\*/g, '<strong>$1</strong>').replace(/__(?=\S)([^_\n]*?\S)__/g, '<strong>$1</strong>');
+  out = out.replace(/(^|[^*\w])\*(?=\S)([^*\n]*?\S)\*(?![*\w])/g, '$1<em>$2</em>').replace(/(^|[^_\w])_(?=\S)([^_\n]*?\S)_(?![_\w])/g, '$1<em>$2</em>');
+  out = out.replace(/~~(?=\S)([^~\n]*?\S)~~/g, '<del>$1</del>');
+  return out.replace(/\u0000(\d+)\u0000/g, (match, index) => tokens[Number(index)]);
+}
+function renderMarkdown(value = '') {
+  const lines = esc(String(value).replace(/\r\n?/g, '\n')).split('\n');
+  const html = [];
+  let paragraph = [];
+  let list = null;
+  const flushParagraph = () => { if (paragraph.length) { html.push('<p>' + paragraph.map(renderMarkdownInline).join('<br>') + '</p>'); paragraph = []; } };
+  const flushList = () => { if (list) { html.push('<' + list.tag + '>' + list.items.map(item => '<li' + (item.task ? ' class="md-task' + (item.done ? ' done' : '') + '"' : '') + '>' + (item.task ? '<span class="md-check" aria-hidden="true">' + (item.done ? '✓' : '') + '</span>' : '') + renderMarkdownInline(item.text) + '</li>').join('') + '</' + list.tag + '>'); list = null; } };
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (/^\s*```/.test(line)) {
+      flushParagraph(); flushList();
+      const code = [];
+      for (index += 1; index < lines.length && !/^\s*```/.test(lines[index]); index += 1) code.push(lines[index]);
+      html.push('<pre><code>' + code.join('\n') + '</code></pre>');
+      continue;
+    }
+    const heading = line.match(/^(#{1,3})\s+(.*)$/);
+    const bullet = line.match(/^\s*[-*+]\s+(?:\[( |x|X)\]\s+)?(.*)$/);
+    const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    const quote = line.match(/^&gt;\s?(.*)$/);
+    if (!line.trim()) { flushParagraph(); flushList(); continue; }
+    if (heading) { flushParagraph(); flushList(); html.push('<h' + (heading[1].length + 3) + '>' + renderMarkdownInline(heading[2]) + '</h' + (heading[1].length + 3) + '>'); continue; }
+    if (bullet || numbered) {
+      flushParagraph();
+      const tag = bullet ? 'ul' : 'ol';
+      if (!list || list.tag !== tag) { flushList(); list = { tag, items: [] }; }
+      list.items.push(bullet ? { text: bullet[2], task: bullet[1] !== undefined, done: /x/i.test(bullet[1] || '') } : { text: numbered[1] });
+      continue;
+    }
+    if (quote) { flushParagraph(); flushList(); html.push('<blockquote>' + renderMarkdownInline(quote[1]) + '</blockquote>'); continue; }
+    flushList();
+    paragraph.push(line);
+  }
+  flushParagraph(); flushList();
+  return html.join('');
+}
+// Plain text for one-line previews: Markdown markers removed, links still clickable.
+function markdownPreview(value = '') {
+  const plain = String(value).replace(/```/g, '').replace(/^\s*#{1,3}\s+/gm, '').replace(/^\s*[-*+]\s+(\[[ xX]\]\s+)?/gm, '• ').replace(/^&gt;\s?|^>\s?/gm, '').replace(/\*\*|__|~~|`/g, '').replace(/(^|[^\w*])\*(\S[^*\n]*?)\*(?!\w)/g, '$1$2');
+  return linkifyPreview(plain);
+}
 const isImageData = value => typeof value === 'string' && value.startsWith('data:image/');
 const uid = prefix => prefix + '_' + Math.random().toString(36).slice(2, 9);
 const initials = name => String(name || '').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase() || 'YO';
@@ -551,12 +606,12 @@ function renderPublicCard(card) {
   const done = checklist.filter(item => item.done).length;
   const checklistMarkup = checklist.length ? '<div class="public-checklist"><div><strong>Checklist</strong><span>' + done + '/' + checklist.length + '</span></div>' + checklist.map(item => '<div class="public-check-item ' + (item.done ? 'done' : '') + '"><span>' + (item.done ? '✓' : '') + '</span>' + esc(item.text) + '</div>').join('') + '</div>' : '';
   const attachments = (card.attachments || []).filter(item => item.data || item.name).map(item => item.data && item.data.startsWith('data:image/') ? '<a class="public-attachment public-attachment-image" href="' + esc(item.data) + '" target="_blank" rel="noopener noreferrer"><img src="' + esc(item.data) + '" alt="' + esc(item.name) + '" /><span>' + esc(item.name) + '</span></a>' : '<div class="public-attachment"><span>⌕</span><span>' + esc(item.name) + '</span></div>').join('');
-  const comments = (card.comments || []).map(comment => '<div class="public-comment"><div><strong>' + esc(comment.author) + '</strong><time>' + esc(formatDate(comment.time)) + '</time></div><p>' + linkify(comment.text) + '</p></div>').join('');
-  return '<article class="public-card"><div class="public-card-head"><h3>' + esc(card.title) + '</h3>' + dueBadge(card, 'public-card-due') + '</div>' + (labels ? '<div class="labels">' + labels + '</div>' : '') + (card.description ? '<div class="public-card-description">' + linkify(card.description) + '</div>' : '') + (checklistMarkup || '') + (attachments ? '<div class="public-card-section"><strong>Attachments</strong><div class="public-attachments">' + attachments + '</div></div>' : '') + (comments ? '<div class="public-card-section"><strong>Activity</strong>' + comments + '</div>' : '') + '</article>';
+  const comments = (card.comments || []).map(comment => '<div class="public-comment"><div><strong>' + esc(comment.author) + '</strong><time>' + esc(formatDate(comment.time)) + '</time></div><div class="markdown">' + renderMarkdown(comment.text) + '</div></div>').join('');
+  return '<article class="public-card"><div class="public-card-head"><h3>' + esc(card.title) + '</h3>' + dueBadge(card, 'public-card-due') + '</div>' + (labels ? '<div class="labels">' + labels + '</div>' : '') + (card.description ? '<div class="public-card-description markdown">' + renderMarkdown(card.description) + '</div>' : '') + (checklistMarkup || '') + (attachments ? '<div class="public-card-section"><strong>Attachments</strong><div class="public-attachments">' + attachments + '</div></div>' : '') + (comments ? '<div class="public-card-section"><strong>Activity</strong>' + comments + '</div>' : '') + '</article>';
 }
 function renderPublicBoard(board) {
   const lists = (board.lists || []).map(list => '<section class="public-column"><header><h2>' + esc(list.title) + '</h2><span>' + liveCards(list).length + '</span></header>' + (liveCards(list).length ? liveCards(list).map(renderPublicCard).join('') : '<div class="public-empty">Nothing here yet</div>') + '</section>').join('');
-  const description = board.description ? '<p class="public-board-description">' + linkify(board.description) + '</p>' : '';
+  const description = board.description ? '<div class="public-board-description markdown">' + renderMarkdown(board.description) + '</div>' : '';
   $('#app').innerHTML = '<div class="public-shell"><header class="public-topbar"><a class="public-brand" href="' + esc(workspaceUrl()) + '"><span class="brand-mark"><span></span><span></span></span><span>Boardy</span></a><span class="public-readonly">Read-only public board</span></header><main class="public-board"><section class="public-board-head"><div><div class="public-title-line"><span class="public-board-color" style="background:' + esc(safePublicColor(board.color)) + '"></span><h1>' + esc(board.title) + '</h1></div>' + description + '</div><span class="public-access-note">Anyone with this link can view this board</span></section><div class="public-columns">' + lists + '</div></main></div>';
   const shell = $('.public-shell');
   if (isImageData(board.background)) {
@@ -763,7 +818,7 @@ function renderCard(card, list) {
       ].join('')
     : '';
   const description = card.description
-    ? '<div class="card-description">' + linkifyPreview(card.description) + '</div>'
+    ? '<div class="card-description">' + markdownPreview(card.description) + '</div>'
     : '';
 
   const cover = cardCover(card);
@@ -1418,7 +1473,7 @@ function renderModal() {
       : '<button class="attachment-cover-btn" data-action="make-cover" data-index="' + index + '" title="Show this image on the card">Make cover</button>';
     return '<div class="attachment' + (isCover ? ' is-cover' : '') + '">' + body + coverControl + '<button class="remove-attachment" data-action="remove-attachment" data-index="' + index + '" aria-label="Remove ' + esc(name) + '" title="Remove attachment">×</button></div>';
   }).join('');
-  const comments = (card.comments || []).map(comment => '<div class=\"comment\"><span class=\"avatar\">' + esc(initials(comment.author)) + '</span><div class=\"comment-body\"><b>' + esc(comment.author) + '</b>' + linkify(comment.text) + '<time>' + formatDate(comment.time) + '</time></div></div>').join('');
+  const comments = (card.comments || []).map(comment => '<div class=\"comment\"><span class=\"avatar\">' + esc(initials(comment.author)) + '</span><div class=\"comment-body\"><b>' + esc(comment.author) + '</b><div class=\"markdown\">' + renderMarkdown(comment.text) + '</div><time>' + formatDate(comment.time) + '</time></div></div>').join('');
   const availableMembers = board.members && board.members.length ? board.members : [{ id: 'member_you', name: state.user.name, initials: state.user.avatar || initials(state.user.name), color: '#17b897' }];
   const memberPicker = modal.memberPicker ? '<div class=\"member-picker\"><div class=\"member-picker-title\">People on this board</div>' + availableMembers.map(member => { const selected = (card.members || []).includes(member.id); return '<button class=\"member-option ' + (selected ? 'selected' : '') + '\" data-action=\"toggle-member\" data-member-id=\"' + esc(member.id) + '\" aria-pressed=\"' + selected + '\"><span class=\"member-avatar\" style=\"background:' + safePublicColor(member.color) + '\">' + esc(member.initials || initials(member.name)) + '</span><span>' + esc(member.name) + '</span><span class=\"member-check\">' + (selected ? '✓' : '') + '</span></button>'; }).join('') + '</div>' : '';
   root.innerHTML = '<div class=\"modal-layer\" data-action=\"close-modal\"><div class=\"modal modal--card\" data-stop><div class=\"modal-head\"><div style=\"flex:1\"><div class=\"modal-label\" style=\"margin-top:0\">' + esc(list.title) + '</div><input class=\"detail-input\" id=\"detail-title\" value=\"' + esc(card.title) + '\" /></div><button class=\"icon-btn close\" data-action=\"close-modal\" aria-label=\"Close\">×</button></div><div class=\"modal-body\"><div class=\"card-layout\"><div><div class=\"modal-label\">Description</div><textarea class=\"detail-input description-input\" id=\"detail-description\" placeholder=\"Add a description to your card...\">' + esc(card.description || '') + '</textarea><div class=\"modal-label\">Labels</div><div class=\"labels\" id=\"detail-labels\">' + labels + '<button class=\"ghost-btn\" style=\"padding:3px 5px;font-size:12px\" data-action=\"add-label\">＋ Add label</button></div><div class=\"modal-label checklist-head\"><span>Checklist</span><span style=\"color:var(--muted-2)\">' + done + '/' + (card.checklist || []).length + '</span></div><div>' + checks + '</div><div class=\"checklist-add\"><input class=\"inline-input\" id=\"check-item\" placeholder=\"Add an item\" /><button class=\"secondary-btn\" data-action=\"add-check\">Add</button></div><div class=\"modal-label\">Attachments</div><div class=\"attachment-grid\">' + attachments + '</div><label class=\"secondary-btn\" style=\"display:inline-flex;margin-top:10px;font-size:12px;cursor:pointer\">＋ Add attachment<input id=\"attachment-input\" type=\"file\" multiple hidden /></label><div class=\"comments\"><div class=\"modal-label\" style=\"margin-top:0\">Activity</div>' + comments + '<div class=\"comment-compose\"><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span><textarea class=\"field input\" id=\"comment-input\" placeholder=\"Write a comment... (⌘ Enter to post)\"></textarea><button class=\"primary-btn\" data-action=\"add-comment\">Post</button></div></div></div><aside class=\"detail-side\"><div class=\"modal-label\" style=\"margin-top:0\">Add to card</div><button class=\"side-action\" data-action=\"set-due\">◷ ' + (card.due ? 'Due ' + esc(formatDue(card)) : 'Due date') + '</button>' + (card.due ? '<label class=\"side-action due-complete ' + (card.dueComplete ? 'is-complete' : '') + '\"><input type=\"checkbox\" data-action=\"toggle-due-complete\" ' + (card.dueComplete ? 'checked' : '') + ' /> ' + (card.dueComplete ? 'Completed' : 'Mark complete') + '</label>' : '') + '<button class=\"side-action\" data-action=\"add-label\">▰ Labels</button><button class=\"side-action\" data-action=\"add-member\">♙ Members</button>' + memberPicker + '<div class=\"modal-label\">Card actions</div><button class=\"side-action\" data-action=\"copy-card-link\">⧉ Copy link</button><button class=\"side-action\" data-action=\"transfer-card\">⇄ Move or copy</button><button class=\"side-action\" data-action=\"duplicate-card\">▣ Duplicate</button><button class=\"side-action\" data-action=\"' + (card.archived ? 'restore-card' : 'archive-card') + '\">' + (card.archived ? '↺ Restore card' : '⇩ Archive card') + '</button><button class=\"side-action\" data-action=\"delete-card\" style=\"color:#ff9e7a\">⌫ Delete card</button></aside></div></div></div></div>';
@@ -1437,18 +1492,46 @@ function renderModal() {
   if (card.archived) $('.modal-body', root)?.insertAdjacentHTML('afterbegin', '<div class="archived-card-banner"><span>This card is archived and hidden from the board.</span>' + (canEditBoard(board) ? '<button class="secondary-btn" data-action="restore-card">Restore</button>' : '') + '</div>');
   const commentComposer = $('.comment-compose', root);
   if (commentComposer) commentComposer.innerHTML = '<span class="avatar">' + esc(state.user.avatar || initials(state.user.name)) + '</span><div class="comment-editor"><textarea id="comment-input" placeholder="Write a comment..." aria-label="Write a comment"></textarea><div class="comment-editor-footer"><span class="comment-hint">⌘ Enter to post</span><button class="primary-btn comment-submit" data-action="add-comment">Post <kbd>⌘↵</kbd></button></div></div>';
-  const descriptionLinks = extractUrls(card.description);
-  if (descriptionLinks.length) {
-    const linkRows = descriptionLinks.map(link => {
-      return '<a class="text-link description-link" href="' + esc(link.href) + '" target="_blank" rel="noopener noreferrer" title="Open ' + esc(link.href) + '"><span>↗</span><span>' + esc(link.href) + '</span><b>Open link</b></a>';
-    }).join('');
-    $('#detail-description', root)?.insertAdjacentHTML('afterend', '<div class="description-links"><div class="description-links-label">Links in description · click to open</div>' + linkRows + '</div>');
-  }
+  wireDescriptionEditor(root, card, canEditBoard(board));
   $('#detail-title').addEventListener('input', event => { selectedCard().card.title = event.target.value; persist(); });
   $('#detail-title').addEventListener('blur', event => { if (restoreEmptyCardTitle()) event.target.value = selectedCard().card?.title || ''; });
   $('#detail-description').addEventListener('input', event => { selectedCard().card.description = event.target.value; persist(); });
+  $('#detail-description').addEventListener('keydown', event => { if (event.key === 'Escape' && selectedCard().card?.description) { event.preventDefault(); event.stopPropagation(); setDescriptionMode('preview'); } });
   $('#attachment-input')?.addEventListener('change', handleAttachments);
   finishModalRender(previousModel, focusRef);
+}
+// Descriptions are edited as Markdown in "Write" and read in "Preview", which also makes links clickable.
+function setDescriptionMode(mode, focus = false) {
+  if (modal?.type !== 'card') return;
+  const card = selectedCard().card;
+  const textarea = $('#detail-description');
+  const preview = $('#description-preview');
+  if (!card || !textarea || !preview) return;
+  if (mode === 'preview' && !String(card.description || '').trim()) mode = 'write';
+  modal.descriptionMode = mode;
+  preview.innerHTML = renderMarkdown(card.description || '');
+  textarea.hidden = mode !== 'write';
+  preview.hidden = mode !== 'preview';
+  document.querySelectorAll('[data-desc-tab]').forEach(tab => { const on = tab.dataset.descTab === mode; tab.classList.toggle('active', on); tab.setAttribute('aria-selected', String(on)); });
+  if (focus && mode === 'write') { textarea.focus(); textarea.setSelectionRange(textarea.value.length, textarea.value.length); }
+}
+function wireDescriptionEditor(root, card, editable) {
+  const textarea = $('#detail-description', root);
+  if (!textarea) return;
+  textarea.insertAdjacentHTML('afterend', '<div class="description-view markdown" id="description-preview" ' + (editable ? 'tabindex="0" title="Click to edit"' : '') + ' hidden></div>');
+  if (editable) textarea.insertAdjacentHTML('beforebegin', '<div class="description-tabs" role="tablist" aria-label="Description"><button type="button" role="tab" data-desc-tab="write">Write</button><button type="button" role="tab" data-desc-tab="preview">Preview</button><span class="markdown-hint">Markdown: **bold**, *italic*, `code`, - lists, - [ ] tasks</span></div>');
+  if (!editable) {
+    textarea.hidden = true;
+    const preview = $('#description-preview', root);
+    preview.hidden = false;
+    preview.innerHTML = String(card.description || '').trim() ? renderMarkdown(card.description) : '<p class="description-empty">No description.</p>';
+    return;
+  }
+  setDescriptionMode(modal.descriptionMode || (String(card.description || '').trim() ? 'preview' : 'write'));
+  root.querySelectorAll('[data-desc-tab]').forEach(tab => tab.addEventListener('click', () => setDescriptionMode(tab.dataset.descTab, true)));
+  const preview = $('#description-preview', root);
+  preview.addEventListener('click', event => { if (!event.target.closest('a')) setDescriptionMode('write', true); });
+  preview.addEventListener('keydown', event => { if ((event.key === 'Enter' || event.key === ' ') && !event.target.closest('a')) { event.preventDefault(); setDescriptionMode('write', true); } });
 }
 function renderSettings() {
   const themes = themeOptions.map(theme => '<button class=\"theme-choice ' + (state.theme === theme.id ? 'active' : '') + '\" data-action=\"set-theme\" data-theme=\"' + theme.id + '\"><strong>' + theme.name + '</strong><div class=\"theme-preview ' + theme.preview + '\"></div></button>').join('');

@@ -743,3 +743,32 @@
 .board-label-row .ghost-btn{padding:4px 7px;font-size:12px;cursor:pointer}
 .board-label-row [data-action="rename-label"]{grid-area:actions;justify-self:end;margin-right:58px}
 .board-label-row .board-label-delete{grid-area:actions;justify-self:end;color:#ff9e7a}
+
+/* Markdown in descriptions and comments */
+#detail-description[hidden],#description-preview[hidden]{display:none}
+.description-tabs{display:flex;align-items:center;gap:4px;margin:0 0 8px}
+.description-tabs button{border:0;border-radius:7px;padding:5px 10px;background:transparent;color:var(--muted);font-size:12px;font-weight:700;cursor:pointer}
+.description-tabs button.active{background:var(--surface-3);color:var(--ink)}
+.markdown-hint{margin-left:auto;color:var(--muted-2);font-size:11px}
+.description-view{min-height:60px;padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--ink);font-size:13px;line-height:1.55;cursor:text;overflow-wrap:anywhere}
+.description-view:hover{border-color:var(--line-strong)}
+.description-view:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+.description-empty{color:var(--muted)}
+.markdown>:first-child{margin-top:0}
+.markdown>:last-child{margin-bottom:0}
+.markdown p{margin:0 0 .6em}
+.markdown h4,.markdown h5,.markdown h6{margin:.8em 0 .4em;font-size:1.05em;line-height:1.3}
+.markdown h5,.markdown h6{font-size:1em}
+.markdown ul,.markdown ol{margin:0 0 .6em;padding-left:1.3em}
+.markdown li{margin:.15em 0}
+.markdown li.md-task{list-style:none;margin-left:-1.3em;display:flex;gap:7px;align-items:flex-start}
+.markdown .md-check{flex:0 0 auto;display:inline-grid;place-items:center;width:14px;height:14px;margin-top:.2em;border:1px solid var(--line-strong);border-radius:4px;font-size:10px;color:var(--teal)}
+.markdown li.md-task.done{color:var(--muted);text-decoration:line-through}
+.markdown code{padding:1px 5px;border-radius:5px;background:var(--surface-3);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em}
+.markdown pre{margin:0 0 .6em;padding:10px 12px;border-radius:8px;background:var(--surface-3);overflow:auto}
+.markdown pre code{padding:0;background:transparent;white-space:pre}
+.markdown blockquote{margin:0 0 .6em;padding:2px 0 2px 10px;border-left:3px solid var(--line-strong);color:var(--muted)}
+.comment-body .markdown{margin:3px 0 4px}
+.public-card-description.markdown{white-space:normal}
+.public-board-description.markdown{margin-top:6px}
+@media(max-width:900px){.markdown-hint{display:none}}
