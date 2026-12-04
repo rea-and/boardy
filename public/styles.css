@@ -702,3 +702,6 @@
 .due-quick .ghost-btn:hover{color:var(--ink);border-color:var(--line-strong)}
 .modal-form-footer .due-remove{margin-right:auto;color:#ff9e7a;cursor:pointer}
 @media(max-width:520px){.due-fields{grid-template-columns:1fr}}
+.move-card-note{margin-top:12px}
+.modal-form-footer #transfer-copy{cursor:pointer}
+.modal-hint.transfer-card-title{margin-bottom:14px;color:var(--ink);font-weight:600}
