@@ -155,6 +155,41 @@ function boardSlug(board) { return board.slug || slugifyBoardTitle(board.title);
 function boardUrl(board) { return (appRoot || '') + '/' + encodeURIComponent(boardSlug(board)); }
 function publicBoardUrl(board) { return (appRoot || '') + '/public-' + encodeURIComponent(board.publicShare.token); }
 function workspaceUrl() { return appRoot || '/'; }
+// An open card is reflected in the address as ?card=<id>, so it can be linked to and the Back
+// button closes it. A query string keeps the page's relative asset URLs working.
+function cardUrl(board, cardId) { return boardUrl(board) + '?card=' + encodeURIComponent(cardId); }
+function routeCardId() { try { return new URLSearchParams(window.location.search).get('card') || ''; } catch { return ''; } }
+let cardHistoryPushed = false;
+let ignoreNextPopstate = false;
+function openCardModal(modelOrNull) {
+  for (let item = modelOrNull; item; item = item.previousModal) if (item.type === 'card') return item;
+  return null;
+}
+function syncCardUrl() {
+  if (!state.user) return;
+  const open = openCardModal(modal);
+  const board = currentBoard();
+  const current = routeCardId();
+  if (open && board) {
+    if (current === open.cardId) return;
+    window.history.pushState({ card: open.cardId }, '', cardUrl(board, open.cardId));
+    cardHistoryPushed = true;
+    return;
+  }
+  if (!current) return;
+  if (cardHistoryPushed) { cardHistoryPushed = false; ignoreNextPopstate = true; window.history.back(); return; }
+  window.history.replaceState({}, '', window.location.pathname);
+}
+// Opens the card named in the address, if it is on the current board.
+function openRoutedCard() {
+  const cardId = routeCardId();
+  if (!cardId || !state.user) return;
+  const board = currentBoard();
+  const list = board && board.lists.find(item => (item.cards || []).some(card => card.id === cardId));
+  if (!list) { window.history.replaceState({}, '', window.location.pathname); return notify('That card is no longer on this board'); }
+  cardHistoryPushed = false;
+  openCard(cardId, list.id);
+}
 function updateBoardUrl(board, replace = false) {
   const next = board ? boardUrl(board) : workspaceUrl();
   if (window.location.pathname !== next) window.history[replace ? 'replaceState' : 'pushState']({}, '', next);
@@ -404,7 +439,7 @@ function applySession(result) {
 
 async function finishAuthentication(result) {
   applySession(result);
-  if (!pendingInvitationToken) return;
+  if (!pendingInvitationToken) return openRoutedCard();
   try {
     const accepted = await api('/api/invitations/' + encodeURIComponent(pendingInvitationToken), { method: 'POST', body: '{}' });
     const refreshed = await api('/api/session');
@@ -1284,12 +1319,14 @@ function finishModalRender(previousModel, focusRef) {
     restored?.focus({ preventScroll: true });
   }
   dialogModel = modal;
+  syncCardUrl();
 }
 function renderModal() {
   const root = $('#modal-root');
   if (!modal) {
     if (root) root.innerHTML = '';
     dialogModel = null;
+    syncCardUrl();
     const returnTarget = dialogReturnFocus;
     dialogReturnFocus = null;
     if (returnTarget) requestAnimationFrame(() => {
@@ -1339,7 +1376,7 @@ function renderModal() {
   const comments = (card.comments || []).map(comment => '<div class=\"comment\"><span class=\"avatar\">' + esc(initials(comment.author)) + '</span><div class=\"comment-body\"><b>' + esc(comment.author) + '</b>' + linkify(comment.text) + '<time>' + formatDate(comment.time) + '</time></div></div>').join('');
   const availableMembers = board.members && board.members.length ? board.members : [{ id: 'member_you', name: state.user.name, initials: state.user.avatar || initials(state.user.name), color: '#17b897' }];
   const memberPicker = modal.memberPicker ? '<div class=\"member-picker\"><div class=\"member-picker-title\">People on this board</div>' + availableMembers.map(member => { const selected = (card.members || []).includes(member.id); return '<button class=\"member-option ' + (selected ? 'selected' : '') + '\" data-action=\"toggle-member\" data-member-id=\"' + esc(member.id) + '\" aria-pressed=\"' + selected + '\"><span class=\"member-avatar\" style=\"background:' + safePublicColor(member.color) + '\">' + esc(member.initials || initials(member.name)) + '</span><span>' + esc(member.name) + '</span><span class=\"member-check\">' + (selected ? '✓' : '') + '</span></button>'; }).join('') + '</div>' : '';
-  root.innerHTML = '<div class=\"modal-layer\" data-action=\"close-modal\"><div class=\"modal modal--card\" data-stop><div class=\"modal-head\"><div style=\"flex:1\"><div class=\"modal-label\" style=\"margin-top:0\">' + esc(list.title) + '</div><input class=\"detail-input\" id=\"detail-title\" value=\"' + esc(card.title) + '\" /></div><button class=\"icon-btn close\" data-action=\"close-modal\" aria-label=\"Close\">×</button></div><div class=\"modal-body\"><div class=\"card-layout\"><div><div class=\"modal-label\">Description</div><textarea class=\"detail-input description-input\" id=\"detail-description\" placeholder=\"Add a description to your card...\">' + esc(card.description || '') + '</textarea><div class=\"modal-label\">Labels</div><div class=\"labels\" id=\"detail-labels\">' + labels + '<button class=\"ghost-btn\" style=\"padding:3px 5px;font-size:12px\" data-action=\"add-label\">＋ Add label</button></div><div class=\"modal-label checklist-head\"><span>Checklist</span><span style=\"color:var(--muted-2)\">' + done + '/' + (card.checklist || []).length + '</span></div><div>' + checks + '</div><div class=\"checklist-add\"><input class=\"inline-input\" id=\"check-item\" placeholder=\"Add an item\" /><button class=\"secondary-btn\" data-action=\"add-check\">Add</button></div><div class=\"modal-label\">Attachments</div><div class=\"attachment-grid\">' + attachments + '</div><label class=\"secondary-btn\" style=\"display:inline-flex;margin-top:10px;font-size:12px;cursor:pointer\">＋ Add attachment<input id=\"attachment-input\" type=\"file\" multiple hidden /></label><div class=\"comments\"><div class=\"modal-label\" style=\"margin-top:0\">Activity</div>' + comments + '<div class=\"comment-compose\"><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span><textarea class=\"field input\" id=\"comment-input\" placeholder=\"Write a comment... (⌘ Enter to post)\"></textarea><button class=\"primary-btn\" data-action=\"add-comment\">Post</button></div></div></div><aside class=\"detail-side\"><div class=\"modal-label\" style=\"margin-top:0\">Add to card</div><button class=\"side-action\" data-action=\"set-due\">◷ ' + (card.due ? 'Due ' + esc(formatDue(card)) : 'Due date') + '</button>' + (card.due ? '<label class=\"side-action due-complete ' + (card.dueComplete ? 'is-complete' : '') + '\"><input type=\"checkbox\" data-action=\"toggle-due-complete\" ' + (card.dueComplete ? 'checked' : '') + ' /> ' + (card.dueComplete ? 'Completed' : 'Mark complete') + '</label>' : '') + '<button class=\"side-action\" data-action=\"add-label\">▰ Labels</button><button class=\"side-action\" data-action=\"add-member\">♙ Members</button>' + memberPicker + '<div class=\"modal-label\">Card actions</div><button class=\"side-action\" data-action=\"transfer-card\">⇄ Move or copy</button><button class=\"side-action\" data-action=\"duplicate-card\">▣ Duplicate</button><button class=\"side-action\" data-action=\"' + (card.archived ? 'restore-card' : 'archive-card') + '\">' + (card.archived ? '↺ Restore card' : '⇩ Archive card') + '</button><button class=\"side-action\" data-action=\"delete-card\" style=\"color:#ff9e7a\">⌫ Delete card</button></aside></div></div></div></div>';
+  root.innerHTML = '<div class=\"modal-layer\" data-action=\"close-modal\"><div class=\"modal modal--card\" data-stop><div class=\"modal-head\"><div style=\"flex:1\"><div class=\"modal-label\" style=\"margin-top:0\">' + esc(list.title) + '</div><input class=\"detail-input\" id=\"detail-title\" value=\"' + esc(card.title) + '\" /></div><button class=\"icon-btn close\" data-action=\"close-modal\" aria-label=\"Close\">×</button></div><div class=\"modal-body\"><div class=\"card-layout\"><div><div class=\"modal-label\">Description</div><textarea class=\"detail-input description-input\" id=\"detail-description\" placeholder=\"Add a description to your card...\">' + esc(card.description || '') + '</textarea><div class=\"modal-label\">Labels</div><div class=\"labels\" id=\"detail-labels\">' + labels + '<button class=\"ghost-btn\" style=\"padding:3px 5px;font-size:12px\" data-action=\"add-label\">＋ Add label</button></div><div class=\"modal-label checklist-head\"><span>Checklist</span><span style=\"color:var(--muted-2)\">' + done + '/' + (card.checklist || []).length + '</span></div><div>' + checks + '</div><div class=\"checklist-add\"><input class=\"inline-input\" id=\"check-item\" placeholder=\"Add an item\" /><button class=\"secondary-btn\" data-action=\"add-check\">Add</button></div><div class=\"modal-label\">Attachments</div><div class=\"attachment-grid\">' + attachments + '</div><label class=\"secondary-btn\" style=\"display:inline-flex;margin-top:10px;font-size:12px;cursor:pointer\">＋ Add attachment<input id=\"attachment-input\" type=\"file\" multiple hidden /></label><div class=\"comments\"><div class=\"modal-label\" style=\"margin-top:0\">Activity</div>' + comments + '<div class=\"comment-compose\"><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span><textarea class=\"field input\" id=\"comment-input\" placeholder=\"Write a comment... (⌘ Enter to post)\"></textarea><button class=\"primary-btn\" data-action=\"add-comment\">Post</button></div></div></div><aside class=\"detail-side\"><div class=\"modal-label\" style=\"margin-top:0\">Add to card</div><button class=\"side-action\" data-action=\"set-due\">◷ ' + (card.due ? 'Due ' + esc(formatDue(card)) : 'Due date') + '</button>' + (card.due ? '<label class=\"side-action due-complete ' + (card.dueComplete ? 'is-complete' : '') + '\"><input type=\"checkbox\" data-action=\"toggle-due-complete\" ' + (card.dueComplete ? 'checked' : '') + ' /> ' + (card.dueComplete ? 'Completed' : 'Mark complete') + '</label>' : '') + '<button class=\"side-action\" data-action=\"add-label\">▰ Labels</button><button class=\"side-action\" data-action=\"add-member\">♙ Members</button>' + memberPicker + '<div class=\"modal-label\">Card actions</div><button class=\"side-action\" data-action=\"copy-card-link\">⧉ Copy link</button><button class=\"side-action\" data-action=\"transfer-card\">⇄ Move or copy</button><button class=\"side-action\" data-action=\"duplicate-card\">▣ Duplicate</button><button class=\"side-action\" data-action=\"' + (card.archived ? 'restore-card' : 'archive-card') + '\">' + (card.archived ? '↺ Restore card' : '⇩ Archive card') + '</button><button class=\"side-action\" data-action=\"delete-card\" style=\"color:#ff9e7a\">⌫ Delete card</button></aside></div></div></div></div>';
   if (!canEditBoard(board)) {
     root.classList.add('card-modal-read-only');
     $('#detail-title', root).readOnly = true;
@@ -1347,7 +1384,7 @@ function renderModal() {
     root.querySelectorAll('input[type="checkbox"], .checklist-item-actions, .checklist-add, #detail-labels button, .remove-attachment, .detail-side .side-action, .comment-compose, label[for="attachment-input"]').forEach(element => element.remove());
     $('#attachment-input', root)?.closest('label')?.remove();
     const detailSide = $('.detail-side', root);
-    if (detailSide) detailSide.innerHTML = '<div class="modal-label" style="margin-top:0">Access</div><p class="modal-hint">You have read-only access to this board.</p>';
+    if (detailSide) detailSide.innerHTML = '<div class="modal-label" style="margin-top:0">Access</div><p class="modal-hint">You have read-only access to this board.</p><button class="side-action" data-action="copy-card-link">⧉ Copy link</button>';
   }
   const closeButton = $('.modal-head .close', root);
   closeButton?.insertAdjacentHTML('beforebegin', '<span class="card-save-status" role="status" aria-live="polite">' + esc(cardSaveStatus) + '</span>');
@@ -1715,6 +1752,12 @@ function handleAction(action, target) {
     card.members = card.members.includes(memberId) ? card.members.filter(id => id !== memberId) : card.members.concat(memberId);
     persist(); renderModal(); renderBoardOnly();
   }
+  if (action === 'copy-card-link') {
+    const link = window.location.origin + cardUrl(board, card.id);
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(() => notify('Card link copied')).catch(() => notify(link));
+    else notify(link);
+    return;
+  }
   if (action === 'transfer-card') { modal = { type: 'transfer-card', previousModal: modal }; return renderModal(); }
   if (action === 'duplicate-card') {
     // A copy keeps the card's content but starts with a fresh activity history.
@@ -1833,7 +1876,12 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('focus', () => refreshWorkspace());
 window.addEventListener('popstate', () => {
+  if (ignoreNextPopstate) { ignoreNextPopstate = false; return; }
   if (!state.user) return;
+  if (openCardModal(modal)) restoreEmptyCardTitle();
+  modal = null;
+  dialogModel = null;
+  cardHistoryPushed = false;
   const routedBoard = state.boards.find(board => !board.archived && boardSlug(board) === routeBoardSlug());
   const fallback = state.boards.find(board => !board.archived && board.id === rememberedBoardId(state.user.id)) || firstActiveBoard();
   const selected = routedBoard || fallback;
@@ -1846,6 +1894,7 @@ window.addEventListener('popstate', () => {
     state.view = 'home';
   }
   renderApp();
+  openRoutedCard();
 });
 function renderPublicError(message) {
   $('#app').innerHTML = '<div class="public-error"><div><span class="brand-mark"><span></span><span></span></span><h1>Public board unavailable</h1><p>' + esc(message) + '</p><a class="primary-btn" href="' + esc(workspaceUrl()) + '">Open Boardy</a></div></div>';
@@ -1872,5 +1921,5 @@ async function bootInvitation(token) {
   if (invite) return bootInvitation(invite);
   const resetToken = routeMarkerToken('reset-');
   if (resetToken) return bootPasswordReset(resetToken);
-  try { const result = await api('/api/session'); if (result.user) applySession(result); else renderAuth(); } catch (error) { renderAuth('login', error.message); }
+  try { const result = await api('/api/session'); if (result.user) { applySession(result); openRoutedCard(); } else renderAuth(); } catch (error) { renderAuth('login', error.message); }
 })();
