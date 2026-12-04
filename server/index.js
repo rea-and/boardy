@@ -625,7 +625,14 @@ const server = http.createServer(async (req, res) => {
       let parsedUrl;
       try { parsedUrl = new URL(pageUrl); } catch {}
       if (!parsedUrl || !['http:', 'https:'].includes(parsedUrl.protocol)) return sendJson(res, 400, { error: 'Only http and https page URLs can be added.' });
-      const card = { id: id('card'), title, description: pageUrl, labels: [], due: '', checklist: [], attachments: [], members: [], comments: [], createdAt: now() };
+      // Optional extras from the extension: selected page text, labels and a due date.
+      const note = String(body.note || '').replace(/\r\n?/g, '\n').trim().slice(0, 5_000);
+      const existingLabels = new Map((board.lists || []).flatMap(item => item.cards || []).flatMap(item => item.labels || []).filter(label => label && label.name).map(label => [String(label.name).trim().toLowerCase(), label]));
+      const labels = [...new Set((Array.isArray(body.labels) ? body.labels : []).map(name => String(name || '').trim().slice(0, 40)).filter(Boolean))].slice(0, 5)
+        .map(name => { const known = existingLabels.get(name.toLowerCase()); return { name: known?.name || name, color: String(known?.color || 'teal').slice(0, 20) }; });
+      const dueTime = body.due ? Date.parse(String(body.due)) : NaN;
+      const card = { id: id('card'), title, description: note ? `${pageUrl}\n\n${note}` : pageUrl, labels, due: Number.isNaN(dueTime) ? '' : new Date(dueTime).toISOString(), checklist: [], attachments: [], members: [], comments: [], createdAt: now() };
+      if (card.due && body.dueHasTime === true) card.dueHasTime = true;
       if (!Array.isArray(list.cards)) list.cards = [];
       list.cards.push(card);
       board.rev = boardRev(board) + 1;

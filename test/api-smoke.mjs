@@ -51,6 +51,15 @@ try {
   check('extension card has a creation time', (await call('/api/session')).json.data.boards[0].lists[0].cards.find(card => card.id === clip.json.card.id)?.createdAt?.length > 0);
   check('seeded cards have creation times', reg.json.data.boards[0].lists.every(list => list.cards.every(card => card.createdAt)));
   check('revisions reflect extension card', (await call('/api/revisions')).json.revs[board.id] === 2);
+  {
+    const rich = await call('/api/cards', 'POST', { boardId: board.id, listId: board.lists[0].id, title: 'Rich clip', url: 'https://example.com/a', note: 'Quoted text\r\nline two', labels: ['research', 'New label', 'research'], due: '2027-01-15T17:00:00.000Z' });
+    const richCard = (await call('/api/session')).json.data.boards[0].lists[0].cards.find(card => card.id === rich.json.card.id);
+    check('extension note goes in the description', rich.status === 201 && richCard.description === 'https://example.com/a\n\nQuoted text\nline two', JSON.stringify(richCard?.description));
+    check('extension labels reuse board label names and colors', richCard.labels.length === 2 && richCard.labels[0].name === 'Research' && richCard.labels[0].color === 'violet' && richCard.labels[1].color === 'teal' && richCard.labels[1].name === 'New label', JSON.stringify(richCard.labels));
+    check('extension due date', richCard.due === '2027-01-15T17:00:00.000Z' && !richCard.dueHasTime);
+    const bad = await call('/api/cards', 'POST', { boardId: board.id, listId: board.lists[0].id, title: 'Bad due', url: 'https://example.com/b', due: 'not a date' });
+    check('invalid extension due date is ignored', bad.status === 201 && (await call('/api/session')).json.data.boards[0].lists[0].cards.find(card => card.id === bad.json.card.id).due === '');
+  }
   board.description = 'stale edit';
   put = await call('/api/data', 'PUT', { boards, theme: 'dark', wallpaper: 'aurora' });
   check('stale save reports conflict', put.json.conflicts.includes(board.id));

@@ -17,6 +17,9 @@ const addButton = $('#add-button');
 const toggleSettings = $('#toggleSettings');
 const settingsPanel = $('#settingsPanel');
 const openBoardyBtn = $('#open-boardy');
+const noteInput = $('#card-note');
+const labelSelect = $('#label-select');
+const dueInput = $('#due-date');
 
 let activeTab = null;
 let pageUrl = '';
@@ -161,6 +164,45 @@ function updateLists(preferredList = '') {
   }
   if (board?.lists?.some(list => list.id === preferredList)) listSelect.value = preferredList;
   listSelect.disabled = !listSelect.options.length;
+  updateLabels(board);
+}
+
+// Offers the labels already used on the chosen board, so a clipped card fits its filters.
+function updateLabels(board) {
+  const previous = labelSelect.value;
+  const names = new Map();
+  for (const list of board?.lists || []) for (const card of list.cards || []) {
+    if (card.archived) continue;
+    for (const label of card.labels || []) {
+      const name = String(label?.name || '').trim();
+      if (name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+    }
+  }
+  labelSelect.replaceChildren(new Option('No label', ''));
+  for (const name of [...names.values()].sort((a, b) => a.localeCompare(b))) labelSelect.append(new Option(name, name));
+  if ([...labelSelect.options].some(option => option.value === previous)) labelSelect.value = previous;
+  labelSelect.disabled = labelSelect.options.length < 2;
+}
+
+// Reads text selected on the page. activeTab grants this while the popup is open.
+async function readSelection() {
+  if (!activeTab?.id) return '';
+  try {
+    const results = await call(webext.scripting, 'executeScript', { target: { tabId: activeTab.id }, func: () => String(window.getSelection?.() || '').trim().slice(0, 5000) });
+    return results?.[0]?.result || '';
+  } catch { return ''; }
+}
+
+async function showShortcut() {
+  try {
+    const commands = await call(webext.commands, 'getAll');
+    const shortcut = commands?.find(command => command.name === '_execute_action')?.shortcut;
+    const hint = $('#shortcut-hint');
+    hint.textContent = '';
+    if (shortcut) hint.append('Open Quick Add anytime with ', Object.assign(document.createElement('kbd'), { textContent: shortcut }));
+    else hint.append('Set a keyboard shortcut for Quick Add in your browser’s extension shortcuts settings.');
+    hint.hidden = false;
+  } catch {}
 }
 
 async function loadWorkspace(previousBoard = '', previousList = '') {
@@ -229,6 +271,9 @@ async function init() {
     }
 
     $('#card-title').value = pageTitle.slice(0, 300);
+    const selection = await readSelection();
+    if (selection) { noteInput.value = selection; $('#note-hint').textContent = '(from your selection)'; }
+    showShortcut();
 
     const saved = await call(webext.storage.local, 'get', ['boardyRoot', 'lastBoardId', 'lastListId']);
     if (saved.boardyRoot) {
@@ -304,7 +349,16 @@ cardForm.addEventListener('submit', async event => {
     const response = await withBoardyPage({
       endpoint: apiUrl('cards'),
       method: 'POST',
-      payload: { boardId: boardSelect.value, listId: listSelect.value, title: $('#card-title').value.trim(), url: pageUrl }
+      payload: {
+        boardId: boardSelect.value,
+        listId: listSelect.value,
+        title: $('#card-title').value.trim(),
+        url: pageUrl,
+        note: noteInput.value.trim(),
+        labels: labelSelect.value ? [labelSelect.value] : [],
+        // A date without a time is due at 17:00 local time, as in Boardy itself.
+        due: dueInput.value ? new Date(`${dueInput.value}T17:00:00`).toISOString() : ''
+      }
     });
     if (response?.status !== 201) throw new Error(response?.body?.error || 'The card could not be added.');
     await call(webext.storage.local, 'set', { lastBoardId: boardSelect.value, lastListId: listSelect.value });

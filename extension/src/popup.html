@@ -52,6 +52,23 @@
         <input id="card-title" type="text" maxlength="300" placeholder="Page title" required>
       </div>
 
+      <!-- Selected text from the page, if any -->
+      <div>
+        <label for="card-note">Note <span class="field-hint" id="note-hint">(optional)</span></label>
+        <textarea id="card-note" maxlength="5000" rows="2" placeholder="Add a note, or select text on the page before opening Quick Add"></textarea>
+      </div>
+
+      <div class="row-split">
+        <div>
+          <label for="label-select">Label</label>
+          <select id="label-select"><option value="">No label</option></select>
+        </div>
+        <div>
+          <label for="due-date">Due date</label>
+          <input id="due-date" type="date">
+        </div>
+      </div>
+
       <!-- Include URL note -->
       <div class="include-url">
         <span class="check-icon" aria-hidden="true">↗</span>
@@ -68,6 +85,8 @@
     <a id="toggleSettings" class="settings-link" role="button" tabindex="0">⚙ Server Settings</a>
     <button type="submit" form="card-form" id="add-button" class="btn btn-primary" hidden>Add card</button>
   </div>
+
+  <p class="shortcut-hint" id="shortcut-hint" hidden></p>
 
   <!-- Settings Expandable -->
   <div id="settingsPanel">

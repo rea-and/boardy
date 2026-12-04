@@ -136,7 +136,8 @@ label {
 }
 
 input,
-select {
+select,
+textarea {
   width: 100%;
   background: #18181b;
   border: 1px solid #27272a;
@@ -150,7 +151,8 @@ select {
 }
 
 input:focus,
-select:focus {
+select:focus,
+textarea:focus {
   border-color: #38bdf8;
   box-shadow: 0 0 0 1px #38bdf8;
 }
@@ -323,4 +325,34 @@ select option {
 
 [hidden] {
   display: none !important;
+}
+
+textarea {
+  resize: vertical;
+  min-height: 54px;
+  max-height: 160px;
+  line-height: 1.45;
+}
+
+input[type="date"] {
+  color-scheme: dark;
+}
+
+.field-hint {
+  font-weight: 400;
+  color: #71717a;
+}
+
+.shortcut-hint {
+  color: #71717a;
+  font-size: 10px;
+  text-align: center;
+  padding: 0 16px 10px;
+}
+
+.shortcut-hint kbd {
+  font-family: inherit;
+  border: 1px solid #3f3f46;
+  border-radius: 4px;
+  padding: 0 4px;
 }
