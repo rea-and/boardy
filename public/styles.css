@@ -705,3 +705,13 @@
 .move-card-note{margin-top:12px}
 .modal-form-footer #transfer-copy{cursor:pointer}
 .modal-hint.transfer-card-title{margin-bottom:14px;color:var(--ink);font-weight:600}
+
+/* Card covers */
+.card.has-cover{padding-top:0;overflow:hidden}
+.card-cover{margin:0 -13px 11px;height:128px;background:var(--surface-3);border-bottom:1px solid var(--line)}
+.card-cover img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.attachment.is-cover{border-color:var(--teal)}
+.attachment-cover-btn{position:absolute;left:4px;top:4px;border:0;border-radius:6px;padding:3px 7px;background:rgba(0,0,0,.62);color:#fff;font-size:10px;font-weight:700;cursor:pointer;opacity:0;transition:opacity .15s}
+.attachment-cover-btn.is-cover{opacity:1;background:rgba(23,184,151,.85);color:#062b31}
+.attachment:hover .attachment-cover-btn,.attachment:focus-within .attachment-cover-btn{opacity:1}
+@media(hover:none){.attachment-cover-btn{opacity:1}}

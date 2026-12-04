@@ -268,6 +268,11 @@ function boardLabels(board = currentBoard()) {
   });
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
+// A card's cover is its first image attachment unless the cover has been hidden.
+function cardCover(card) {
+  if (card.hideCover) return null;
+  return (card.attachments || []).find(attachment => isImageData(attachment.data)) || null;
+}
 function archivedCards(board = currentBoard()) { return (board && board.lists || []).flatMap(list => (list.cards || []).filter(card => card.archived).map(card => ({ card, list }))); }
 function moveCard(cardId, fromListId, toListId, targetCardId = null, placeAfter = false) {
   const board = currentBoard();
@@ -750,8 +755,10 @@ function renderCard(card, list) {
     ? '<div class="card-description">' + linkifyPreview(card.description) + '</div>'
     : '';
 
+  const cover = cardCover(card);
   return [
-    '<article class="card ' + (editable ? '' : 'card-read-only') + '" ' + (editable ? 'draggable="true" tabindex="0"' : 'tabindex="0"') + ' data-action="open-card" data-id="' + esc(card.id) + '" data-list="' + esc(list.id) + '">',
+    '<article class="card ' + (editable ? '' : 'card-read-only') + (cover ? ' has-cover' : '') + '" ' + (editable ? 'draggable="true" tabindex="0"' : 'tabindex="0"') + ' data-action="open-card" data-id="' + esc(card.id) + '" data-list="' + esc(list.id) + '">',
+    cover ? '<div class="card-cover"><img src="' + esc(cover.data) + '" alt="" loading="lazy" draggable="false" /></div>' : '',
     labels,
     '<div class="card-topline"><div class="card-title">' + esc(card.title) + '</div>' + cardStar + '</div>',
     description,
@@ -1371,7 +1378,12 @@ function renderModal() {
     const preview = isImageData(data) ? '<img src="' + esc(data) + '" alt="' + esc(name) + '"/>' : '<span class="attachment-icon" aria-hidden="true">⎙</span>';
     const content = preview + '<span>' + esc(name) + '</span>';
     const body = data ? '<a class="attachment-link" href="' + esc(data) + '" download="' + esc(name) + '" title="Download ' + esc(name) + '">' + content + '</a>' : content;
-    return '<div class="attachment">' + body + '<button class="remove-attachment" data-action="remove-attachment" data-index="' + index + '" aria-label="Remove ' + esc(name) + '" title="Remove attachment">×</button></div>';
+    const cover = cardCover(card);
+    const isCover = Boolean(cover) && cover === attachment;
+    const coverControl = !isImageData(data) ? '' : isCover
+      ? '<button class="attachment-cover-btn is-cover" data-action="hide-cover" title="Stop showing this image on the card">Cover · Hide</button>'
+      : '<button class="attachment-cover-btn" data-action="make-cover" data-index="' + index + '" title="Show this image on the card">Make cover</button>';
+    return '<div class="attachment' + (isCover ? ' is-cover' : '') + '">' + body + coverControl + '<button class="remove-attachment" data-action="remove-attachment" data-index="' + index + '" aria-label="Remove ' + esc(name) + '" title="Remove attachment">×</button></div>';
   }).join('');
   const comments = (card.comments || []).map(comment => '<div class=\"comment\"><span class=\"avatar\">' + esc(initials(comment.author)) + '</span><div class=\"comment-body\"><b>' + esc(comment.author) + '</b>' + linkify(comment.text) + '<time>' + formatDate(comment.time) + '</time></div></div>').join('');
   const availableMembers = board.members && board.members.length ? board.members : [{ id: 'member_you', name: state.user.name, initials: state.user.avatar || initials(state.user.name), color: '#17b897' }];
@@ -1381,7 +1393,7 @@ function renderModal() {
     root.classList.add('card-modal-read-only');
     $('#detail-title', root).readOnly = true;
     $('#detail-description', root).readOnly = true;
-    root.querySelectorAll('input[type="checkbox"], .checklist-item-actions, .checklist-add, #detail-labels button, .remove-attachment, .detail-side .side-action, .comment-compose, label[for="attachment-input"]').forEach(element => element.remove());
+    root.querySelectorAll('input[type="checkbox"], .checklist-item-actions, .checklist-add, #detail-labels button, .remove-attachment, .attachment-cover-btn, .detail-side .side-action, .comment-compose, label[for="attachment-input"]').forEach(element => element.remove());
     $('#attachment-input', root)?.closest('label')?.remove();
     const detailSide = $('.detail-side', root);
     if (detailSide) detailSide.innerHTML = '<div class="modal-label" style="margin-top:0">Access</div><p class="modal-hint">You have read-only access to this board.</p><button class="side-action" data-action="copy-card-link">⧉ Copy link</button>';
@@ -1508,7 +1520,7 @@ function handleAction(action, target) {
   const board = currentBoard();
   if (!board) return;
   if (!canManageBoard(board) && ['board-settings', 'change-board-color', 'rename-board', 'edit-board-description', 'toggle-star', 'archive-board', 'delete-board', 'invite', 'clear-board-background'].includes(action)) return notify('Only the board owner can do that');
-  if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'list-menu', 'delete-list', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'add-label', 'remove-label', 'composer-submit', 'composer-cancel', 'composer-paste-split', 'composer-paste-join', 'set-due', 'clear-due', 'toggle-due-complete', 'add-member', 'toggle-member', 'duplicate-card', 'transfer-card', 'delete-card', 'archive-card', 'restore-card', 'remove-attachment', 'add-comment'].includes(action)) return;
+  if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'list-menu', 'delete-list', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'add-label', 'remove-label', 'composer-submit', 'composer-cancel', 'composer-paste-split', 'composer-paste-join', 'set-due', 'clear-due', 'toggle-due-complete', 'add-member', 'toggle-member', 'duplicate-card', 'transfer-card', 'delete-card', 'archive-card', 'restore-card', 'remove-attachment', 'make-cover', 'hide-cover', 'add-comment'].includes(action)) return;
   if (action === 'open-card') { const returnTo = modal?.type === 'archived-cards' ? modal : null; openCard(target.dataset.id, target.dataset.list); if (returnTo) modal.previousModal = returnTo; return; }
   if (action === 'archived-cards') { modal = { type: 'archived-cards' }; return renderModal(); }
   if (action === 'restore-card' && target.dataset.id) { if (setCardArchived(board.id, target.dataset.list, target.dataset.id, false)) notify('Card restored'); return; }
@@ -1798,6 +1810,16 @@ function handleAction(action, target) {
     if (!archiving) return notify('Card restored');
     return notify('Card archived', { actionLabel: 'Undo', onAction: () => { if (setCardArchived(boardId, listId, cardId, false)) notify('Card restored'); } });
   }
+  if (action === 'make-cover') {
+    const index = Number(target.dataset.index);
+    const [image] = card.attachments.splice(index, 1);
+    if (!image) return;
+    card.attachments.unshift(image);
+    delete card.hideCover;
+    persist(); renderModal(); renderBoardOnly(); notify('Cover updated');
+    return;
+  }
+  if (action === 'hide-cover') { card.hideCover = true; persist(); renderModal(); renderBoardOnly(); notify('Cover hidden'); return; }
   if (action === 'remove-attachment') { card.attachments.splice(Number(target.dataset.index), 1); persist(); renderModal(); renderBoardOnly(); }
   if (action === 'add-comment') { const input = $('#comment-input'); if (input.value.trim()) { card.comments = (card.comments || []).concat([{ author: state.user.name, text: input.value.trim(), time: new Date().toISOString() }]); persist(); renderModal(); } }
 }
