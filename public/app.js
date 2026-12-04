@@ -1665,6 +1665,107 @@ function wireDragAndDrop() {
     });
   });
 }
+// Touch drag and drop. Mobile browsers don't start HTML drag and drop from a touch, so a long
+// press on a card picks it up and pointer events move a floating copy until it is dropped.
+const touchDragDelay = 350;
+let touchDrag = null;
+let suppressNextCardClick = false;
+function clearDropIndicators() {
+  document.querySelectorAll('.card').forEach(item => item.classList.remove('is-drop-before', 'is-drop-after'));
+  document.querySelectorAll('.column').forEach(column => column.classList.remove('is-drag-target'));
+}
+function touchDropTarget(x, y) {
+  const element = document.elementFromPoint(x, y);
+  const column = element?.closest('.columns .column[data-list]:not(.column--collapsed)');
+  if (!column) return null;
+  const position = cardDropPosition(column, y);
+  return { column, ...position };
+}
+function showTouchDropTarget(target) {
+  clearDropIndicators();
+  if (!target) return;
+  const card = target.targetCardId && target.column.querySelector('.card[data-id="' + CSS.escape(target.targetCardId) + '"]');
+  if (card) card.classList.add(target.placeAfter ? 'is-drop-after' : 'is-drop-before');
+  else target.column.classList.add('is-drag-target');
+}
+function startTouchDrag() {
+  const { card, x, y } = touchDrag;
+  if (!card.isConnected) { touchDrag = null; return; }
+  const rect = card.getBoundingClientRect();
+  const ghost = card.cloneNode(true);
+  ghost.classList.add('touch-drag-ghost');
+  ghost.removeAttribute('data-action');
+  ghost.style.width = rect.width + 'px';
+  document.body.appendChild(ghost);
+  Object.assign(touchDrag, { active: true, ghost, offsetX: x - rect.left, offsetY: y - rect.top });
+  dragState = { cardId: card.dataset.id, listId: card.dataset.list };
+  card.classList.add('is-dragging');
+  document.body.classList.add('is-touch-dragging');
+  navigator.vibrate?.(10);
+  moveTouchDrag(x, y);
+  autoScrollTouchDrag();
+}
+function moveTouchDrag(x, y) {
+  touchDrag.x = x; touchDrag.y = y;
+  touchDrag.ghost.style.transform = 'translate(' + (x - touchDrag.offsetX) + 'px,' + (y - touchDrag.offsetY) + 'px) rotate(2deg)';
+  touchDrag.target = touchDropTarget(x, y);
+  showTouchDropTarget(touchDrag.target);
+}
+// Scrolls the board while the finger rests near an edge of it.
+function autoScrollTouchDrag() {
+  if (!touchDrag?.active) return;
+  const scroller = $('.board-scroll');
+  if (scroller) {
+    const rect = scroller.getBoundingClientRect();
+    const edge = 48;
+    const dx = touchDrag.x < rect.left + edge ? -12 : touchDrag.x > rect.right - edge ? 12 : 0;
+    const dy = touchDrag.y < rect.top + edge ? -10 : touchDrag.y > rect.bottom - edge ? 10 : 0;
+    if (dx || dy) { scroller.scrollBy(dx, dy); moveTouchDrag(touchDrag.x, touchDrag.y); }
+  }
+  requestAnimationFrame(autoScrollTouchDrag);
+}
+function endTouchDrag(drop) {
+  if (!touchDrag) return;
+  clearTimeout(touchDrag.timer);
+  const { active, card, target, ghost } = touchDrag;
+  touchDrag = null;
+  if (!active) return;
+  ghost.remove();
+  card.classList.remove('is-dragging');
+  document.body.classList.remove('is-touch-dragging');
+  clearDropIndicators();
+  suppressNextCardClick = true;
+  setTimeout(() => { suppressNextCardClick = false; }, 400);
+  const source = dragState;
+  dragState = null;
+  if (!drop || !target || !source) return;
+  const moved = moveCard(source.cardId, source.listId, target.column.dataset.list, target.targetCardId, target.placeAfter);
+  if (moved) notify(source.listId === target.column.dataset.list ? 'Card order updated' : 'Card moved to ' + currentBoard().lists.find(list => list.id === target.column.dataset.list).title);
+}
+document.addEventListener('pointerdown', event => {
+  if (event.pointerType === 'mouse' || touchDrag || modal) return;
+  const card = event.target.closest?.('.columns .card[draggable="true"]');
+  if (!card || event.target.closest('button, a, input, textarea')) return;
+  touchDrag = { card, pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, active: false };
+  touchDrag.timer = setTimeout(startTouchDrag, touchDragDelay);
+});
+document.addEventListener('pointermove', event => {
+  if (!touchDrag || event.pointerId !== touchDrag.pointerId) return;
+  if (touchDrag.active) { event.preventDefault(); return moveTouchDrag(event.clientX, event.clientY); }
+  // Moving before the long press completes is a scroll, not a drag.
+  if (Math.hypot(event.clientX - touchDrag.startX, event.clientY - touchDrag.startY) > 8) endTouchDrag(false);
+});
+document.addEventListener('pointerup', event => { if (touchDrag && event.pointerId === touchDrag.pointerId) endTouchDrag(true); });
+document.addEventListener('pointercancel', event => { if (touchDrag && event.pointerId === touchDrag.pointerId) endTouchDrag(false); });
+// While a card is held, the page must not scroll or show the long-press menu.
+document.addEventListener('touchmove', event => { if (touchDrag?.active) event.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', event => { if (touchDrag) event.preventDefault(); });
+document.addEventListener('click', event => {
+  if (!suppressNextCardClick || !event.target.closest?.('.card')) return;
+  suppressNextCardClick = false;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
 function wireColumnDragAndDrop() {
   const clearColumnDragStyles = () => document.querySelectorAll('.column').forEach(column => column.classList.remove('is-list-dragging', 'is-list-drop-before', 'is-list-drop-after'));
   document.querySelectorAll('.column-drag[draggable="true"]').forEach(handle => {

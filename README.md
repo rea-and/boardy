@@ -613,7 +613,7 @@ Common issues:
 - Account registration, login, logout, and password hashing with Node.js scrypt.
 - Multiple boards, lists, and cards.
 - Card descriptions, labels, due dates, checklists, members, comments, attachments, previews, starring, duplication, and deletion with a short Undo window.
-- Drag-and-drop card movement and list reordering.
+- Drag-and-drop card movement and list reordering. On touch screens, press and hold a card to pick it up, then drag it; the board scrolls when you reach its edge.
 - Search and due/starred filters.
 - Themes, custom wallpapers, responsive layout, and a collapsible sidebar.
 - Keyboard shortcuts.
