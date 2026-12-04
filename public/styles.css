@@ -616,3 +616,9 @@
 .overview-list-name{padding:2px 7px;border-radius:5px;background:var(--surface-3);color:var(--muted)}
 .overview-star{color:#f0ba41}
 @media(max-width:900px){.board-content.overview .overview-head{padding:18px 14px 10px}.overview-card{grid-template-columns:1fr;grid-template-areas:"title" "labels" "meta"}.overview-card-meta{flex-wrap:wrap;white-space:normal}}
+
+/* List actions dialog */
+.list-menu-actions{display:flex;flex-direction:column;gap:6px}
+.list-move-form{display:flex;gap:8px}
+.list-move-form select{flex:1;min-width:0}
+.list-move-form .secondary-btn{white-space:nowrap;cursor:pointer}

@@ -519,7 +519,7 @@ function renderColumns(board) {
           '<button data-action="move-list-right" data-id="' + esc(list.id) + '" aria-label="Move ' + esc(list.title) + ' right" title="Move list right" ' + (listIndex === board.lists.length - 1 ? 'disabled' : '') + '>→</button>',
           '</div>',
           '<button class="column-drag" draggable="true" data-list="' + esc(list.id) + '" title="Drag to reorder list. When focused, use Left or Right Arrow to move it." aria-label="Reorder ' + esc(list.title) + '" aria-keyshortcuts="ArrowLeft ArrowRight">⠿</button>',
-          '<button class="icon-btn column-menu" data-action="rename-list" data-id="' + esc(list.id) + '" title="Rename list" aria-label="Rename list">···</button>'
+          '<button class="icon-btn column-menu" data-action="list-menu" data-id="' + esc(list.id) + '" title="List actions" aria-label="Actions for ' + esc(list.title) + '">···</button>'
         ].join('')
       : '';
     const emptyContent = [
@@ -777,6 +777,27 @@ async function updatePublicShare(enabled) {
     notify(error.message);
   }
 }
+function renderListMenuModal() {
+  const board = currentBoard();
+  const list = board.lists.find(item => item.id === modal.listId);
+  if (!list) { modal = null; return renderModal(); }
+  const others = board.lists.filter(item => item.id !== list.id);
+  const count = list.cards.length;
+  const moveSection = count && others.length
+    ? '<div class="modal-label">Move all cards</div><form class="list-move-form" id="list-move-form"><select class="inline-input" id="list-move-target" aria-label="Destination list">' + others.map(item => '<option value="' + esc(item.id) + '">' + esc(item.title) + '</option>').join('') + '</select><button type="submit" class="secondary-btn">Move ' + count + (count === 1 ? ' card' : ' cards') + '</button></form>'
+    : '';
+  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>' + esc(list.title) + '</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p class="modal-hint">' + count + (count === 1 ? ' card' : ' cards') + ' in this list.</p><div class="list-menu-actions"><button class="side-action" data-action="rename-list" data-id="' + esc(list.id) + '">✎ Rename list</button></div>' + moveSection + '<div class="modal-label">Danger zone</div><button class="danger-btn" data-action="delete-list" data-id="' + esc(list.id) + '">Delete list' + (count ? ' and its ' + count + (count === 1 ? ' card' : ' cards') : '') + '</button></div></div></div>';
+  $('#list-move-form')?.addEventListener('submit', event => {
+    event.preventDefault();
+    const destination = board.lists.find(item => item.id === $('#list-move-target').value);
+    if (!destination) return;
+    const moved = list.cards.length;
+    destination.cards.push(...list.cards.splice(0));
+    modal = null;
+    persist(); renderModal(); renderBoardOnly();
+    notify(moved + (moved === 1 ? ' card' : ' cards') + ' moved to ' + destination.title);
+  });
+}
 function renderShortcutsModal() {
   const rows = [['?', 'Show keyboard shortcuts'], ['⌘ / Ctrl K', 'Focus card search'], ['/', 'Focus card search'], ['N', 'Create a card'], ['L', 'Create a list'], ['S', 'Open workspace settings'], ['Esc', 'Close the current dialog'], ['⌘ / Ctrl Enter', 'Post a card comment']];
   $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>Keyboard shortcuts</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p class="modal-hint">Shortcuts stay out of the way while you are typing in a field.</p><div class="shortcut-list">' + rows.map(row => '<div class="shortcut-row"><span>' + esc(row[1]) + '</span><kbd>' + esc(row[0]) + '</kbd></div>').join('') + '</div></div><div class="modal-form-footer"><button class="primary-btn close" data-action="close-modal">Done</button></div></div></div>';
@@ -944,6 +965,7 @@ function renderModal() {
   if (modal.type === 'confirm') { renderConfirmModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'share') { renderShareModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'shortcuts') { renderShortcutsModal(); finishModalRender(previousModel, focusRef); return; }
+  if (modal.type === 'list-menu') { renderListMenuModal(); finishModalRender(previousModel, focusRef); return; }
   const board = currentBoard();
   const selected = selectedCard(); const card = selected.card; const list = selected.list;
   if (!card) { modal = null; return renderModal(); }
@@ -1094,7 +1116,7 @@ function handleAction(action, target) {
   const board = currentBoard();
   if (!board) return;
   if (!canManageBoard(board) && ['board-settings', 'change-board-color', 'rename-board', 'edit-board-description', 'toggle-star', 'archive-board', 'delete-board', 'share', 'invite', 'clear-board-background'].includes(action)) return notify('Only the board owner can do that');
-  if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'add-label', 'remove-label', 'set-due', 'clear-due', 'add-member', 'toggle-member', 'duplicate-card', 'delete-card', 'remove-attachment', 'add-comment'].includes(action)) return;
+  if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'list-menu', 'delete-list', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'add-label', 'remove-label', 'set-due', 'clear-due', 'add-member', 'toggle-member', 'duplicate-card', 'delete-card', 'remove-attachment', 'add-comment'].includes(action)) return;
   if (action === 'open-card') return openCard(target.dataset.id, target.dataset.list);
   if (action === 'open-overview-card') {
     const cardBoard = state.boards.find(item => item.id === target.dataset.board && !item.archived);
@@ -1189,7 +1211,23 @@ function handleAction(action, target) {
   if (action === 'edit-board-description') return openInputModal({ heading: 'Describe this board', label: 'Board description', value: board.description || '', placeholder: 'What is this board for?', submitLabel: 'Save description', onSubmit: description => { board.description = description; persist(); renderApp(); }});
   if (action === 'toggle-star') { board.starred = !board.starred; persist(); return renderApp(); }
   if (action === 'add-list') return openInputModal({ heading: 'Add a list', label: 'List name', placeholder: 'e.g. Ready for review', submitLabel: 'Add list', onSubmit: title => { board.lists.push({ id: uid('list'), title, cards: [] }); persist(); renderBoardOnly(); }});
-  if (action === 'rename-list') { const list = board.lists.find(item => item.id === target.dataset.id); return openInputModal({ heading: 'Rename list', label: 'List name', value: list.title, submitLabel: 'Save changes', onSubmit: title => { list.title = title; persist(); renderBoardOnly(); }}); }
+  if (action === 'list-menu') { modal = { type: 'list-menu', listId: target.dataset.id }; return renderModal(); }
+  if (action === 'delete-list') {
+    const index = board.lists.findIndex(item => item.id === target.dataset.id);
+    if (index < 0) return;
+    const [removed] = board.lists.splice(index, 1);
+    const boardId = board.id;
+    modal = null;
+    persist(); renderModal(); renderBoardOnly();
+    return notify('List deleted', { actionLabel: 'Undo', onAction: () => {
+      const liveBoard = state.boards.find(item => item.id === boardId);
+      if (!liveBoard) return notify('That board no longer exists, so the list couldn’t be restored');
+      liveBoard.lists.splice(Math.min(index, liveBoard.lists.length), 0, removed);
+      persist(); renderBoardOnly();
+      notify('List restored');
+    } });
+  }
+  if (action === 'rename-list') { const list = board.lists.find(item => item.id === target.dataset.id); if (!list) return; if (modal?.type === 'list-menu') modal = null; return openInputModal({ heading: 'Rename list', label: 'List name', value: list.title, submitLabel: 'Save changes', onSubmit: title => { list.title = title; persist(); renderBoardOnly(); }}); }
   if (action === 'add-card-top') return openCardCreateModal();
   if (action === 'add-card') {
     const list = board.lists.find(item => item.id === target.dataset.id); if (!list) return;
@@ -1300,7 +1338,7 @@ document.addEventListener('click', event => {
   if (!target) return;
   if (target.dataset.action === 'close-modal' && event.target.closest('[data-stop]') && !event.target.classList.contains('close')) return;
   if (window.innerWidth <= 900 && sidebar?.classList.contains('open') && target.closest('#sidebar') && target.dataset.action !== 'toggle-sidebar') { sidebar.classList.remove('open'); $('[data-action="toggle-sidebar"]')?.setAttribute('aria-expanded', 'false'); }
-  if (!modal && ['open-card', 'open-overview-card', 'settings', 'board-settings', 'archived-boards', 'add-board', 'change-board-color', 'rename-board', 'edit-board-description', 'add-list', 'rename-list', 'add-card-top', 'add-card', 'share', 'invite', 'shortcuts', 'delete-board'].includes(target.dataset.action)) dialogReturnFocus = target;
+  if (!modal && ['open-card', 'open-overview-card', 'settings', 'board-settings', 'archived-boards', 'add-board', 'change-board-color', 'rename-board', 'edit-board-description', 'add-list', 'rename-list', 'list-menu', 'add-card-top', 'add-card', 'share', 'invite', 'shortcuts', 'delete-board'].includes(target.dataset.action)) dialogReturnFocus = target;
   handleAction(target.dataset.action, target);
 });
 document.addEventListener('keydown', event => {
