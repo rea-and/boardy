@@ -657,3 +657,4 @@
 .auth-link:hover,.auth-link:focus-visible{text-decoration:underline}
 .auth-footnote{color:var(--muted-2);font-size:12px;line-height:1.5;margin:16px 0 0}
 #forgot-form .auth-submit,#reset-form .auth-submit{margin-bottom:22px}
+.modal-form-footer .leave-board{margin-right:auto;color:#ff9e7a;cursor:pointer}

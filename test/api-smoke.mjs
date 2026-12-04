@@ -152,7 +152,14 @@ try {
     const invite = await (await post('/api/board-invitations', { boardId: 'board_closed', email: 'guest@example.com', role: 'viewer' }, ownerCookie)).json();
     const token = invite.invitationUrl.split('/invite-')[1];
     check('invitation token cannot register another email', (await post('/api/register', { name: 'Someone Else', email: 'else@example.com', password: 'password123', inviteToken: token })).status === 403);
-    check('invited email can register while sign-up is closed', (await post('/api/register', { name: 'Guest Person', email: 'guest@example.com', password: 'password123', inviteToken: token })).status === 201);
+    const guestRegistration = await post('/api/register', { name: 'Guest Person', email: 'guest@example.com', password: 'password123', inviteToken: token });
+    check('invited email can register while sign-up is closed', guestRegistration.status === 201);
+    const guestCookie = guestRegistration.headers.get('set-cookie').split(';')[0];
+    check('invitation accepted', (await post('/api/invitations/' + token, {}, guestCookie)).status === 200);
+    check('member can leave a shared board', (await post('/api/board-membership/leave', { boardId: 'board_closed' }, guestCookie)).status === 200);
+    const guestSession = await (await fetch(base2 + '/api/session', { headers: { cookie: guestCookie } })).json();
+    check('left board is gone for the member', !guestSession.data.boards.some(board => board.id === 'board_closed'));
+    check('leaving twice is refused', (await post('/api/board-membership/leave', { boardId: 'board_closed' }, guestCookie)).status === 404);
   } finally { reopened.kill(); fs.rmSync(dataDir2, { recursive: true, force: true }); }
 }
 process.exit(failures ? 1 : 0);

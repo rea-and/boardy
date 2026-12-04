@@ -496,7 +496,7 @@ function syncBoardAccessUI(board) {
   document.querySelector('.board-actions [data-action="share"]')?.remove();
   if (!editable) document.querySelector('.board-actions [data-action="add-card-top"]')?.remove();
   const settings = $('.board-toolbar [data-action="board-settings"]');
-  if (settings) settings.replaceWith(Object.assign(document.createElement('span'), { className: 'toolbar-btn board-access-note', textContent: boardRole(board) === 'viewer' ? '◉ Read-only access' : '✎ Shared · Can edit' }));
+  if (settings) settings.replaceWith(Object.assign(document.createElement('button'), { className: 'toolbar-btn board-access-note', title: 'People on this board', textContent: boardRole(board) === 'viewer' ? '◉ Read-only access' : '✎ Shared · Can edit', onclick: () => { dialogReturnFocus = document.activeElement; openShareModal(); } }));
 }
 
 function renderApp() {
@@ -798,12 +798,12 @@ function renderShareModal() {
   const board = currentBoard();
   if (!canManageBoard(board)) {
     const role = boardRole(board) === 'viewer' ? 'Read-only' : 'Can edit';
-    $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>Shared board</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><div class="share-status is-public"><span>' + esc(role) + '</span><p>You were invited to this board. Only the owner can manage access.</p></div><div class="shared-members-list"><div class="modal-label" style="margin-top:0">People on this board</div>' + (board.members || []).map(member => '<div class="shared-member-row"><span class="avatar">' + esc(member.initials || initials(member.name)) + '</span><span>' + esc(member.name) + '</span>' + (member.role ? '<small>' + esc(member.role === 'editor' ? 'Can edit' : member.role === 'owner' ? 'Owner' : 'Read-only') + '</small>' : '') + '</div>').join('') + '</div></div><div class="modal-form-footer"><button class="primary-btn close" data-action="close-modal">Done</button></div></div></div>';
+    $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>Shared board</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><div class="share-status is-public"><span>' + esc(role) + '</span><p>You were invited to this board. Only the owner can manage access.</p></div><div class="shared-members-list"><div class="modal-label" style="margin-top:0">People on this board</div>' + (board.members || []).map(member => '<div class="shared-member-row"><span class="avatar">' + esc(member.initials || initials(member.name)) + '</span><span>' + esc(member.name) + '</span>' + (member.role ? '<small>' + esc(member.role === 'editor' ? 'Can edit' : member.role === 'owner' ? 'Owner' : 'Read-only') + '</small>' : '') + '</div>').join('') + '</div></div><div class="modal-form-footer"><button class="ghost-btn leave-board" data-action="leave-board">Leave board</button><button class="primary-btn close" data-action="close-modal">Done</button></div></div></div>';
     return;
   }
   const isPublic = Boolean(board.publicShare?.enabled && board.publicShare?.token);
   const publicLink = isPublic ? window.location.origin + publicBoardUrl(board) : '';
-  const invitations = (modal.invitations || []).filter(invitation => invitation.status !== 'revoked');
+  const invitations = (modal.invitations || []).filter(invitation => invitation.status === 'pending' || invitation.status === 'accepted');
   const members = (board.members || []).map(member => '<div class="shared-member-row"><span class="avatar">' + esc(member.initials || initials(member.name)) + '</span><span>' + esc(member.name) + '</span><small>' + esc(member.role === 'owner' ? 'Owner' : member.role === 'editor' ? 'Can edit' : 'Read-only') + '</small></div>').join('');
   const inviteRows = invitations.map(invitation => '<div class="invitation-row"><div><strong>' + esc(invitation.email) + '</strong><small>' + (invitation.status === 'accepted' ? 'Joined' : 'Invitation pending') + '</small></div><select class="invite-role-select" data-invitation-id="' + esc(invitation.id) + '" aria-label="Role for ' + esc(invitation.email) + '"><option value="viewer" ' + (invitation.role === 'viewer' ? 'selected' : '') + '>Read-only</option><option value="editor" ' + (invitation.role === 'editor' ? 'selected' : '') + '>Can edit</option></select><button class="ghost-btn invitation-remove" data-action="revoke-invitation" data-invitation-id="' + esc(invitation.id) + '" title="Remove access">Remove</button></div>').join('');
   const fallbackLink = modal.invitationUrl ? '<div class="invite-fallback"><strong>' + (modal.invitationDelivered ? 'Invitation email sent' : 'Invitation link ready') + '</strong><p>' + (modal.invitationDelivered ? 'You can also copy the secure link if you need to share it another way.' : 'Email delivery is not configured on this server yet. Copy this link and send it to the invitee.') + '</p><div class="share-link-row"><input class="inline-input" id="invitation-link" value="' + esc(modal.invitationUrl) + '" readonly /><button class="secondary-btn" data-action="copy-invitation-link">Copy</button></div></div>' : '';
@@ -1263,7 +1263,7 @@ async function handleBackupImport(event) {
 function handleAction(action, target) {
   const board = currentBoard();
   if (!board) return;
-  if (!canManageBoard(board) && ['board-settings', 'change-board-color', 'rename-board', 'edit-board-description', 'toggle-star', 'archive-board', 'delete-board', 'share', 'invite', 'clear-board-background'].includes(action)) return notify('Only the board owner can do that');
+  if (!canManageBoard(board) && ['board-settings', 'change-board-color', 'rename-board', 'edit-board-description', 'toggle-star', 'archive-board', 'delete-board', 'invite', 'clear-board-background'].includes(action)) return notify('Only the board owner can do that');
   if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'list-menu', 'delete-list', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'add-label', 'remove-label', 'set-due', 'clear-due', 'add-member', 'toggle-member', 'duplicate-card', 'delete-card', 'archive-card', 'restore-card', 'remove-attachment', 'add-comment'].includes(action)) return;
   if (action === 'open-card') { const returnTo = modal?.type === 'archived-cards' ? modal : null; openCard(target.dataset.id, target.dataset.list); if (returnTo) modal.previousModal = returnTo; return; }
   if (action === 'archived-cards') { modal = { type: 'archived-cards' }; return renderModal(); }
@@ -1400,6 +1400,23 @@ function handleAction(action, target) {
   }
   if (action === 'revoke-invitation') return revokeBoardInvitation(target.dataset.invitationId);
   if (action === 'logout') return logout();
+  if (action === 'leave-board') {
+    const leaving = board;
+    if (canManageBoard(leaving)) return;
+    return openConfirmModal({ heading: 'Leave ' + leaving.title + '?', message: 'You will lose access to this board. The owner can invite you again later.', confirmLabel: 'Leave board', onConfirm: async () => {
+      try {
+        await api('/api/board-membership/leave', { method: 'POST', body: JSON.stringify({ boardId: leaving.id }) });
+        state.boards = state.boards.filter(item => item.id !== leaving.id);
+        const next = firstActiveBoard();
+        state.boardId = next ? next.id : null;
+        state.view = 'board';
+        if (next) { rememberBoard(next); updateBoardUrl(next, true); } else updateBoardUrl(null, true);
+        modal = null;
+        renderApp();
+        notify('You left ' + leaving.title);
+      } catch (error) { renderModal(); notify(error.message); }
+    } });
+  }
   if (action === 'account') { modal = { type: 'account', previousModal: modal?.type === 'settings' ? modal : null }; return renderModal(); }
   if (action === 'sign-out-others') {
     target.disabled = true;

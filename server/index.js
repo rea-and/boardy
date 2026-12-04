@@ -723,6 +723,22 @@ const server = http.createServer(async (req, res) => {
       writeStore(store);
       return sendJson(res, 200, { boardId: board.id, role: normalizeRole(invitation.role) });
     }
+    if (url.pathname === '/api/board-membership/leave' && req.method === 'POST') {
+      const user = currentUser(req, store); if (!user) return sendJson(res, 401, { error: 'Please sign in again.' });
+      const body = await readBody(req);
+      const boardId = String(body.boardId || '');
+      const membership = membershipsFor(user).find(item => item.boardId === boardId);
+      if (!membership) return sendJson(res, 404, { error: 'You are not a member of that board.' });
+      user.data.memberships = membershipsFor(user).filter(item => item !== membership);
+      const owner = store.users.find(candidate => candidate.id === membership.ownerId);
+      const board = owner && (owner.data?.boards || []).find(item => item.id === boardId);
+      if (board) board.members = (board.members || []).filter(member => member.id !== user.id);
+      for (const invitation of store.invitations || []) {
+        if (invitation.boardId === boardId && invitation.acceptedBy === user.id && invitation.status === 'accepted') { invitation.status = 'left'; invitation.leftAt = Date.now(); }
+      }
+      writeStore(store);
+      return sendJson(res, 200, { ok: true });
+    }
     if (url.pathname === '/api/board-public-share' && req.method === 'POST') {
       const user = currentUser(req, store); if (!user) return sendJson(res, 401, { error: 'Please sign in again.' });
       const body = await readBody(req);
