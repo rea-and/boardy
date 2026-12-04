@@ -477,9 +477,28 @@ function flushPendingSave() {
 // Reloads the workspace when another tab, a collaborator, or the browser extension changed it.
 // Unless forced, it only fetches the full workspace when a board revision differs, and never
 // while local edits are waiting to be saved.
-async function refreshWorkspace({ force = false, message = '' } = {}) {
+const backgroundRefreshMs = 25_000;
+const refreshKeptModals = ['card', 'settings', 'board-settings', 'archived-boards', 'share', 'shortcuts'];
+// A background refresh re-renders the board, so it waits while someone is typing, dragging,
+// adding cards or using a short-lived dialog.
+function userIsBusy() {
+  if (dragState || composer) return true;
+  if (modal && !refreshKeptModals.includes(modal.type)) return true;
+  const active = document.activeElement;
+  if (active && (active.matches('input, textarea, select') || active.isContentEditable)) return true;
+  return [...document.querySelectorAll('#comment-input, .comment-edit-input')].some(input => input.value.trim());
+}
+function captureScroll() {
+  const positions = [];
+  document.querySelectorAll('.board-scroll, .sidebar, .overview-scroll, .modal, [data-list] .column-cards').forEach(element => {
+    if (element.scrollTop || element.scrollLeft) positions.push({ selector: element.closest('[data-list]') ? '[data-list="' + CSS.escape(element.closest('[data-list]').dataset.list) + '"] .column-cards' : '.' + [...element.classList][0], top: element.scrollTop, left: element.scrollLeft });
+  });
+  return () => positions.forEach(position => { const element = $(position.selector); if (element) { element.scrollTop = position.top; element.scrollLeft = position.left; } });
+}
+async function refreshWorkspace({ force = false, message = '', background = false } = {}) {
   if (!state.user || refreshInFlight) return;
   if (!force && (saveTimer || saveInFlight)) return;
+  if (background && (document.visibilityState !== 'visible' || userIsBusy())) return;
   refreshInFlight = true;
   try {
     if (!force) {
@@ -491,11 +510,14 @@ async function refreshWorkspace({ force = false, message = '' } = {}) {
     const result = await api('/api/session');
     if (!result.user) return handleSessionExpired();
     if (!force && (saveTimer || saveInFlight)) return;
-    const keptModal = modal && ['card', 'settings', 'board-settings', 'archived-boards', 'share', 'shortcuts'].includes(modal.type) ? modal : null;
+    if (background && userIsBusy()) return;
+    const keptModal = modal && refreshKeptModals.includes(modal.type) ? modal : null;
+    const restoreScroll = captureScroll();
     applySession(result);
     modal = keptModal;
     dialogModel = null;
     if (modal) renderModal();
+    restoreScroll();
     if (message) notify(message);
   } catch (error) {
     if (error.status === 401) handleSessionExpired();
@@ -2322,6 +2344,8 @@ document.addEventListener('visibilitychange', () => {
   else refreshWorkspace();
 });
 window.addEventListener('focus', () => refreshWorkspace());
+// Picks up collaborators' changes and cards added by the extension while the tab stays open.
+setInterval(() => refreshWorkspace({ background: true }), backgroundRefreshMs);
 window.addEventListener('popstate', () => {
   if (ignoreNextPopstate) { ignoreNextPopstate = false; return; }
   if (!state.user) return;
