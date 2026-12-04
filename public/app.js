@@ -71,6 +71,8 @@ let saveTimer;
 let dragState = null;
 let columnDragState = null;
 let dialogModel = null;
+// The inline "Add a card" composer: which list it is open in, its draft, and lines waiting for a paste choice.
+let composer = null;
 let dialogReturnFocus = null;
 let pendingInvitation = null;
 let pendingInvitationToken = '';
@@ -527,6 +529,7 @@ function renderApp() {
   $('#search').addEventListener('input', event => { state.query = event.target.value; $('#search-clear').classList.toggle('hidden', !state.query); renderBoardOnly(); });
   wireDragAndDrop();
   wireColumnDragAndDrop();
+  wireComposer();
   markTruncatedDescriptions();
 }
 function isOverview() { return state.view === 'home' || state.view === 'starred'; }
@@ -600,9 +603,9 @@ function renderColumns(board) {
     const cardContent = cards.length
       ? cards.map(card => renderCard(card, list)).join('')
       : emptyContent;
-    const addCardButton = editable
-      ? '<button class="add-card" data-action="add-card" data-id="' + esc(list.id) + '">＋ Add a card</button>'
-      : '';
+    const addCardButton = !editable ? '' : composer && composer.listId === list.id && composer.boardId === board.id
+      ? renderComposer(list)
+      : '<button class="add-card" data-action="add-card" data-id="' + esc(list.id) + '">＋ Add a card</button>';
 
     return [
       '<section class="column" data-list="' + esc(list.id) + '">',
@@ -674,6 +677,69 @@ function renderCard(card, list) {
     '</article>'
   ].join('');
 }
+function renderComposer(list) {
+  const lines = composer.pastedLines;
+  const pasteChoice = lines ? '<div class="composer-paste"><span>Create ' + lines.length + ' cards, one per line?</span><button type="button" class="primary-btn" data-action="composer-paste-split">Create ' + lines.length + ' cards</button><button type="button" class="ghost-btn" data-action="composer-paste-join">Keep as one card</button></div>' : '';
+  return '<div class="card-composer" data-list="' + esc(list.id) + '"><textarea id="composer-input" rows="2" placeholder="Enter a card title… Paste several lines to add several cards." aria-label="New card title in ' + esc(list.title) + '">' + esc(composer.draft || '') + '</textarea>' + pasteChoice + '<div class="composer-actions"><button type="button" class="primary-btn" data-action="composer-submit">Add card</button><button type="button" class="icon-btn" data-action="composer-cancel" aria-label="Close" title="Close (Esc)">×</button><span class="composer-hint">Enter to add · Esc to close</span></div></div>';
+}
+function newCard(title) { return { id: uid('card'), title, description: '', labels: [], due: '', checklist: [], attachments: [], members: [], comments: [] }; }
+function openComposer(listId) {
+  composer = { boardId: currentBoard().id, listId, draft: '' };
+  renderBoardOnly();
+  focusComposer();
+}
+function focusComposer() {
+  requestAnimationFrame(() => {
+    const input = $('#composer-input');
+    if (!input) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    const cards = input.closest('.column')?.querySelector('.column-cards');
+    if (cards) cards.scrollTop = cards.scrollHeight;
+    input.scrollIntoView({ block: 'nearest' });
+  });
+}
+function closeComposer() {
+  if (!composer) return;
+  composer = null;
+  renderBoardOnly();
+}
+function composerList() {
+  const board = currentBoard();
+  return composer && board && board.id === composer.boardId ? board.lists.find(item => item.id === composer.listId) : null;
+}
+function addComposerCards(titles) {
+  const list = composerList();
+  const clean = titles.map(title => String(title).replace(/\s+/g, ' ').trim().slice(0, 300)).filter(Boolean);
+  if (!list || !clean.length) return;
+  list.cards.push(...clean.map(newCard));
+  composer.draft = '';
+  composer.pastedLines = null;
+  persist();
+  renderBoardOnly();
+  focusComposer();
+  if (clean.length > 1) notify(clean.length + ' cards added to ' + list.title);
+}
+function wireComposer() {
+  const input = $('#composer-input');
+  if (!input) return;
+  input.addEventListener('input', () => { composer.draft = input.value; });
+  input.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); if (composer.pastedLines) return; addComposerCards([input.value]); }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); const listId = composer.listId; closeComposer(); $('.column[data-list="' + CSS.escape(listId) + '"] .add-card')?.focus(); }
+  });
+  input.addEventListener('paste', event => {
+    const text = event.clipboardData?.getData('text/plain') || '';
+    const lines = text.split(/\r?\n/).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)]|\[[ xX]?\])\s+/, '').trim()).filter(Boolean);
+    if (lines.length < 2) return;
+    event.preventDefault();
+    composer.draft = input.value;
+    composer.pastedLines = lines.slice(0, 100);
+    renderBoardOnly();
+    requestAnimationFrame(() => $('[data-action="composer-paste-split"]')?.focus());
+  });
+}
 function markTruncatedDescriptions(root = document) {
   root.querySelectorAll('.card-description').forEach(description => {
     description.classList.toggle('is-truncated', description.scrollHeight > description.clientHeight + 1);
@@ -690,6 +756,7 @@ function renderBoardOnly() {
     : '';
   columns.innerHTML = renderColumns(board) + addListButton;
   $('.board-meta').textContent = allCards(board).length + ' cards';
+  wireComposer();
   wireDragAndDrop();
   wireColumnDragAndDrop();
   markTruncatedDescriptions();
@@ -1266,7 +1333,7 @@ function handleAction(action, target) {
   const board = currentBoard();
   if (!board) return;
   if (!canManageBoard(board) && ['board-settings', 'change-board-color', 'rename-board', 'edit-board-description', 'toggle-star', 'archive-board', 'delete-board', 'invite', 'clear-board-background'].includes(action)) return notify('Only the board owner can do that');
-  if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'list-menu', 'delete-list', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'add-label', 'remove-label', 'set-due', 'clear-due', 'add-member', 'toggle-member', 'duplicate-card', 'delete-card', 'archive-card', 'restore-card', 'remove-attachment', 'add-comment'].includes(action)) return;
+  if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'list-menu', 'delete-list', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'add-label', 'remove-label', 'composer-submit', 'composer-cancel', 'composer-paste-split', 'composer-paste-join', 'set-due', 'clear-due', 'add-member', 'toggle-member', 'duplicate-card', 'delete-card', 'archive-card', 'restore-card', 'remove-attachment', 'add-comment'].includes(action)) return;
   if (action === 'open-card') { const returnTo = modal?.type === 'archived-cards' ? modal : null; openCard(target.dataset.id, target.dataset.list); if (returnTo) modal.previousModal = returnTo; return; }
   if (action === 'archived-cards') { modal = { type: 'archived-cards' }; return renderModal(); }
   if (action === 'restore-card' && target.dataset.id) { if (setCardArchived(board.id, target.dataset.list, target.dataset.id, false)) notify('Card restored'); return; }
@@ -1351,7 +1418,7 @@ function handleAction(action, target) {
   if (action === 'toggle-sidebar') { const sidebar = $('#sidebar'); const isOpen = sidebar.classList.toggle('open'); target.setAttribute('aria-expanded', isOpen); return; }
   if (action === 'toggle-sidebar-collapse') { state.sidebarCollapsed = !state.sidebarCollapsed; persist(); return renderApp(); }
   if (action === 'clear-search') { state.query = ''; renderApp(); $('#search').focus(); return; }
-  if (action === 'select-board') { const selectedBoard = state.boards.find(item => item.id === target.dataset.id && !item.archived); if (!selectedBoard) return; state.boardId = selectedBoard.id; state.view = 'board'; state.query = ''; rememberBoard(selectedBoard); updateBoardUrl(selectedBoard); $('#sidebar')?.classList.remove('open'); return renderApp(); }
+  if (action === 'select-board') { composer = null; const selectedBoard = state.boards.find(item => item.id === target.dataset.id && !item.archived); if (!selectedBoard) return; state.boardId = selectedBoard.id; state.view = 'board'; state.query = ''; rememberBoard(selectedBoard); updateBoardUrl(selectedBoard); $('#sidebar')?.classList.remove('open'); return renderApp(); }
   if (action === 'change-board-color') return openBoardColorModal(state.boards.find(item => item.id === target.dataset.id) || board);
   if (action === 'home' || action === 'starred') { $('#sidebar')?.classList.remove('open'); state.view = action; state.query = ''; state.onlyStarred = false; state.onlyDue = false; return renderApp(); }
   if (action === 'due-filter') { state.view = 'board'; state.onlyDue = !state.onlyDue; return renderApp(); }
@@ -1382,9 +1449,16 @@ function handleAction(action, target) {
   }
   if (action === 'rename-list') { const list = board.lists.find(item => item.id === target.dataset.id); if (!list) return; if (modal?.type === 'list-menu') modal = null; return openInputModal({ heading: 'Rename list', label: 'List name', value: list.title, submitLabel: 'Save changes', onSubmit: title => { list.title = title; persist(); renderBoardOnly(); }}); }
   if (action === 'add-card-top') return openCardCreateModal();
-  if (action === 'add-card') {
-    const list = board.lists.find(item => item.id === target.dataset.id); if (!list) return;
-    return openInputModal({ heading: 'Add a card', label: 'Card title', placeholder: 'What needs to happen?', submitLabel: 'Create card', onSubmit: title => { list.cards.push({ id: uid('card'), title, description: '', labels: [], due: '', checklist: [], attachments: [], members: [], comments: [] }); persist(); renderBoardOnly(); notify('Card added'); }});
+  if (action === 'add-card') { if (board.lists.some(item => item.id === target.dataset.id)) openComposer(target.dataset.id); return; }
+  if (action === 'composer-submit') { if (composer?.pastedLines) return; return addComposerCards([$('#composer-input')?.value || '']); }
+  if (action === 'composer-cancel') return closeComposer();
+  if (action === 'composer-paste-split') return addComposerCards(composer?.pastedLines || []);
+  if (action === 'composer-paste-join') {
+    if (!composer?.pastedLines) return;
+    composer.draft = (composer.draft ? composer.draft + ' ' : '') + composer.pastedLines.join(' ');
+    composer.pastedLines = null;
+    renderBoardOnly();
+    return focusComposer();
   }
   if (action === 'invite' || action === 'share') return openShareModal();
   if (action === 'copy-public-board-link') {
@@ -1544,7 +1618,7 @@ document.addEventListener('click', event => {
   if (!target) return;
   if (target.dataset.action === 'close-modal' && event.target.closest('[data-stop]') && !event.target.classList.contains('close')) return;
   if (window.innerWidth <= 900 && sidebar?.classList.contains('open') && target.closest('#sidebar') && target.dataset.action !== 'toggle-sidebar') { sidebar.classList.remove('open'); $('[data-action="toggle-sidebar"]')?.setAttribute('aria-expanded', 'false'); }
-  if (!modal && ['open-card', 'open-overview-card', 'settings', 'board-settings', 'archived-boards', 'add-board', 'change-board-color', 'rename-board', 'edit-board-description', 'add-list', 'rename-list', 'list-menu', 'archived-cards', 'account', 'add-card-top', 'add-card', 'share', 'invite', 'shortcuts', 'delete-board'].includes(target.dataset.action)) dialogReturnFocus = target;
+  if (!modal && ['open-card', 'open-overview-card', 'settings', 'board-settings', 'archived-boards', 'add-board', 'change-board-color', 'rename-board', 'edit-board-description', 'add-list', 'rename-list', 'list-menu', 'archived-cards', 'account', 'add-card-top', 'share', 'invite', 'shortcuts', 'delete-board'].includes(target.dataset.action)) dialogReturnFocus = target;
   handleAction(target.dataset.action, target);
 });
 document.addEventListener('keydown', event => {

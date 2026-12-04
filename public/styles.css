@@ -661,3 +661,16 @@
 .account-sessions a.secondary-btn{flex:0 0 auto;color:var(--ink);text-decoration:none;font-size:13px;padding:9px 12px;border-radius:10px;font-weight:700}
 .account-danger .danger-btn{flex:0 0 auto;padding:9px 12px;font-size:13px;cursor:pointer}
 .account-body .account-form .field{margin-bottom:0}
+
+/* Inline "Add a card" composer */
+.card-composer{display:grid;gap:8px;margin-top:2px}
+.card-composer textarea{width:100%;min-height:62px;resize:vertical;border:1px solid var(--line-strong);border-radius:9px;padding:10px 11px;background:var(--surface-2);color:var(--ink);font:inherit;font-size:14px;line-height:1.4;outline:0}
+.card-composer textarea:focus{outline:2px solid var(--teal);outline-offset:1px}
+.composer-actions{display:flex;align-items:center;gap:6px}
+.composer-actions .primary-btn{flex:none;width:auto;padding:8px 12px;font-size:13px;min-height:0}
+.composer-actions .icon-btn{width:32px;height:32px}
+.composer-hint{margin-left:auto;color:var(--muted-2);font-size:11px}
+.composer-paste{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:9px 10px;border:1px solid var(--line-strong);border-radius:9px;background:var(--surface-3);font-size:12px;color:var(--ink)}
+.composer-paste span{flex:1 0 100%}
+.composer-paste .primary-btn,.composer-paste .ghost-btn{flex:none;width:auto;padding:7px 10px;font-size:12px;min-height:0;cursor:pointer}
+@media(max-width:900px){.composer-hint{display:none}.composer-actions .primary-btn{min-height:40px}}
