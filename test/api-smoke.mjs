@@ -90,6 +90,18 @@ try {
     const share = await call('/api/board-public-share', 'POST', { boardId: shareBoard.id, enabled: true });
     const pub = await call('/api/public-board/' + share.json.publicShare.token);
     check('public board hides archived cards', pub.status === 200 && !pub.json.board.lists.some(list => list.cards.some(card => card.id === 'card_archived')));
+    const cardsOf = view => view.json.board.lists.flatMap(list => list.cards);
+    check('public board shows comments and attachments by default', cardsOf(pub).some(card => card.comments.length) && cardsOf(pub).some(card => card.attachments.length));
+    const hidden = await call('/api/board-public-share', 'POST', { boardId: shareBoard.id, enabled: true, hideComments: true, hideAttachments: true });
+    check('public visibility options saved', hidden.json.publicShare.hideComments === true && hidden.json.publicShare.hideAttachments === true);
+    let limited = await call('/api/public-board/' + share.json.publicShare.token);
+    check('public board hides comments and attachments', cardsOf(limited).every(card => card.comments.length === 0 && card.attachments.length === 0));
+    await call('/api/board-public-share', 'POST', { boardId: shareBoard.id, enabled: false });
+    const again = await call('/api/board-public-share', 'POST', { boardId: shareBoard.id, enabled: true });
+    check('visibility options survive turning the link off and on', again.json.publicShare.hideComments === true && again.json.publicShare.token === share.json.publicShare.token);
+    await call('/api/board-public-share', 'POST', { boardId: shareBoard.id, enabled: true, hideComments: false });
+    limited = await call('/api/public-board/' + share.json.publicShare.token);
+    check('comments can be shown again', cardsOf(limited).some(card => card.comments.length) && cardsOf(limited).every(card => card.attachments.length === 0));
   }
   {
     // Account settings: a second session, profile and password changes, signing out other sessions.

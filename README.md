@@ -52,7 +52,7 @@ It runs as a small dependency-free Node.js application, is easy to deploy with D
 - **Can edit** and **Read-only** member roles.
 - Visible board members and shared-board markers in the sidebar.
 - Revocable public read-only links for people without an account.
-- Public viewers can see only the selected board and cannot make changes.
+- Public viewers can see only the selected board and cannot make changes. The owner can hide comments and attachments (including card covers) from the public link; the server leaves them out of the public response.
 - A board activity log, recorded by the server, shows who added, moved, renamed, archived, completed, deleted or commented on cards and changed lists; each card has its own history. The most recent 300 entries per board are kept in the data file and included in account exports.
 
 ### Security and operations

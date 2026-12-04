@@ -208,6 +208,8 @@ function publicShareTokenExists(store, token) {
 }
 
 function publicBoardView(board) {
+  const hideComments = Boolean(board.publicShare?.hideComments);
+  const hideAttachments = Boolean(board.publicShare?.hideAttachments);
   return {
     id: board.id,
     title: String(board.title || '').slice(0, 160),
@@ -226,8 +228,8 @@ function publicBoardView(board) {
         dueHasTime: Boolean(card.dueHasTime),
         dueComplete: Boolean(card.dueComplete),
         checklist: Array.isArray(card.checklist) ? card.checklist.filter(item => item && typeof item === 'object').map(item => ({ text: String(item.text || '').slice(0, 300), done: Boolean(item.done) })).slice(0, 100) : [],
-        attachments: Array.isArray(card.attachments) ? card.attachments.filter(attachment => attachment && typeof attachment === 'object').map(attachment => ({ name: String(attachment.name || 'Attachment').slice(0, 160), type: String(attachment.type || '').slice(0, 100), data: typeof attachment.data === 'string' && (attachment.data.startsWith('data:image/') || attachment.data.startsWith('data:application/pdf')) ? attachment.data.slice(0, 2_500_000) : '' })).slice(0, 30) : [],
-        comments: Array.isArray(card.comments) ? card.comments.filter(comment => comment && typeof comment === 'object').map(comment => ({ author: String(comment.author || 'A Boardy user').slice(0, 100), text: String(comment.text || '').slice(0, 2_000), time: typeof comment.time === 'string' ? comment.time : '' })).slice(0, 100) : []
+        attachments: !hideAttachments && Array.isArray(card.attachments) ? card.attachments.filter(attachment => attachment && typeof attachment === 'object').map(attachment => ({ name: String(attachment.name || 'Attachment').slice(0, 160), type: String(attachment.type || '').slice(0, 100), data: typeof attachment.data === 'string' && (attachment.data.startsWith('data:image/') || attachment.data.startsWith('data:application/pdf')) ? attachment.data.slice(0, 2_500_000) : '' })).slice(0, 30) : [],
+        comments: !hideComments && Array.isArray(card.comments) ? card.comments.filter(comment => comment && typeof comment === 'object').map(comment => ({ author: String(comment.author || 'A Boardy user').slice(0, 100), text: String(comment.text || '').slice(0, 2_000), time: typeof comment.time === 'string' ? comment.time : '' })).slice(0, 100) : []
       }))
     }))
   };
@@ -850,6 +852,8 @@ const server = http.createServer(async (req, res) => {
           board.publicShare = { token, enabled: true, createdAt: now() };
         } else board.publicShare = { ...board.publicShare, enabled: true };
       } else if (board.publicShare) board.publicShare = { ...board.publicShare, enabled: false };
+      // What public viewers may see; kept when the link is turned off and on again.
+      if (board.publicShare) for (const key of ['hideComments', 'hideAttachments']) if (typeof body[key] === 'boolean') { if (body[key]) board.publicShare[key] = true; else delete board.publicShare[key]; }
       writeStore(store);
       return sendJson(res, 200, { publicShare: board.publicShare || { enabled: false } });
     }
