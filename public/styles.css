@@ -627,3 +627,26 @@
 .archived-card-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px;padding:10px 12px;border:1px solid rgba(240,186,65,.35);border-radius:9px;background:rgba(240,186,65,.1);color:var(--ink);font-size:13px}
 .archived-card-banner .secondary-btn{cursor:pointer;padding:7px 11px;font-size:12px}
 .board-toolbar .archived-count{margin-left:2px}
+
+/* Account settings */
+.profile-info{border:0;background:transparent;color:inherit;text-align:left;padding:4px 6px;margin:-4px -6px;border-radius:7px;cursor:pointer}
+.profile-info:hover,.profile-info:focus-visible{background:var(--surface-3)}
+.account-body .account-form{display:grid;gap:12px}
+.account-body .account-form .field{gap:6px}
+.account-body .account-form>button{justify-self:start;flex:none;width:auto;cursor:pointer}
+.account-body .account-form small.modal-hint{margin:0}
+.account-body .account-form input:disabled{opacity:.6}
+.account-body .account-form+.account-form{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
+.account-sessions{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--muted);font-size:13px}
+.account-sessions .secondary-btn{flex:0 0 auto;cursor:pointer}
+.account-sessions .secondary-btn:disabled{opacity:.5;cursor:default}
+.settings-account-row{display:flex;align-items:center;gap:11px;padding:12px;margin-bottom:6px;border:1px solid var(--line);border-radius:11px;background:var(--surface-2)}
+.settings-account-row .avatar{margin:0;width:34px;height:34px;font-size:11px}
+.settings-account-row div{min-width:0;flex:1}
+.settings-account-row strong,.settings-account-row small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.settings-account-row strong{font-size:13px}
+.settings-account-row small{color:var(--muted);font-size:12px;margin-top:2px}
+.settings-account-row .secondary-btn{cursor:pointer;flex:0 0 auto}
+@media(max-width:520px){.account-sessions{flex-direction:column;align-items:stretch}}
+.account-body .account-email-password[hidden]{display:none}
+.account-body .field input{padding:9px 12px}

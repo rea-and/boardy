@@ -276,6 +276,19 @@ function passwordMatches(password, user) {
   const expected = Buffer.from(user.passwordHash, 'hex');
   return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
 }
+const validEmail = email => /^\S+@\S+\.\S+$/.test(email);
+const initialsFor = name => String(name || '').split(/\s+/).filter(Boolean).map(part => part[0]).join('').slice(0, 2).toUpperCase();
+function sessionTokenFor(req) { return parseCookies(req).boardy_session || ''; }
+function sessionsOf(store, userId) { return Object.entries(store.sessions || {}).filter(([, session]) => session.userId === userId && session.expires >= Date.now()); }
+// Keeps the copies of a user's profile stored on board member lists in step with their account.
+function refreshMemberProfiles(store, user) {
+  for (const owner of store.users) {
+    for (const board of owner.data?.boards || []) {
+      if (!Array.isArray(board.members)) continue;
+      board.members = board.members.map(member => member && member.id === user.id ? { ...member, name: user.name, initials: user.avatar } : member);
+    }
+  }
+}
 function parseCookies(req) {
   return Object.fromEntries((req.headers.cookie || '').split(';').filter(Boolean).map(part => {
     const [key, ...rest] = part.trim().split('='); return [key, decodeURIComponent(rest.join('='))];
@@ -490,6 +503,54 @@ const server = http.createServer(async (req, res) => {
       board.rev = boardRev(board) + 1;
       writeStore(store);
       return sendJson(res, 201, { card: { id: card.id, title: card.title } });
+    }
+    if (url.pathname === '/api/account' && req.method === 'GET') {
+      const user = currentUser(req, store); if (!user) return sendJson(res, 401, { error: 'Please sign in again.' });
+      return sendJson(res, 200, { user: safeUser(user), otherSessions: sessionsOf(store, user.id).filter(([token]) => token !== sessionTokenFor(req)).length });
+    }
+    if (url.pathname === '/api/account' && req.method === 'PATCH') {
+      const user = currentUser(req, store); if (!user) return sendJson(res, 401, { error: 'Please sign in again.' });
+      if (user.email === 'demo@boardy.local') return sendJson(res, 403, { error: 'The demo account can’t be changed.' });
+      if (authBlocked(address)) return sendJson(res, 429, { error: 'Too many attempts. Try again in a few minutes.' });
+      const body = await readBody(req);
+      const name = String(body.name ?? user.name).trim().slice(0, 80);
+      const email = String(body.email ?? user.email).trim().toLowerCase().slice(0, 160);
+      if (name.length < 2) return sendJson(res, 400, { error: 'Use a name with at least 2 characters.' });
+      if (!validEmail(email)) return sendJson(res, 400, { error: 'Enter a valid email address.' });
+      if (email !== user.email) {
+        if (!passwordMatches(String(body.currentPassword || ''), user)) { recordAuthFailure(address); return sendJson(res, 403, { error: 'Enter your current password to change your email.' }); }
+        if (store.users.some(other => other.id !== user.id && other.email === email)) return sendJson(res, 409, { error: 'That email is already registered.' });
+      }
+      user.name = name;
+      user.email = email;
+      user.avatar = initialsFor(name);
+      refreshMemberProfiles(store, user);
+      writeStore(store);
+      return sendJson(res, 200, { user: safeUser(user) });
+    }
+    if (url.pathname === '/api/account/password' && req.method === 'POST') {
+      const user = currentUser(req, store); if (!user) return sendJson(res, 401, { error: 'Please sign in again.' });
+      if (user.email === 'demo@boardy.local') return sendJson(res, 403, { error: 'The demo account can’t be changed.' });
+      if (authBlocked(address)) return sendJson(res, 429, { error: 'Too many attempts. Try again in a few minutes.' });
+      const body = await readBody(req);
+      if (!passwordMatches(String(body.currentPassword || ''), user)) { recordAuthFailure(address); return sendJson(res, 403, { error: 'Your current password is incorrect.' }); }
+      const next = String(body.newPassword || '');
+      if (next.length < 8) return sendJson(res, 400, { error: 'Use a new password of at least 8 characters.' });
+      const credentials = hashPassword(next);
+      user.passwordSalt = credentials.salt;
+      user.passwordHash = credentials.hash;
+      const current = sessionTokenFor(req);
+      for (const [token] of sessionsOf(store, user.id)) if (token !== current) delete store.sessions[token];
+      writeStore(store);
+      return sendJson(res, 200, { ok: true });
+    }
+    if (url.pathname === '/api/account/sign-out-others' && req.method === 'POST') {
+      const user = currentUser(req, store); if (!user) return sendJson(res, 401, { error: 'Please sign in again.' });
+      const current = sessionTokenFor(req);
+      let removed = 0;
+      for (const [token] of sessionsOf(store, user.id)) if (token !== current) { delete store.sessions[token]; removed += 1; }
+      writeStore(store);
+      return sendJson(res, 200, { removed });
     }
     if (url.pathname === '/api/board-invitations' && req.method === 'GET') {
       const user = currentUser(req, store); if (!user) return sendJson(res, 401, { error: 'Please sign in again.' });

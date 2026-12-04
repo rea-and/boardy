@@ -66,6 +66,24 @@ try {
     const pub = await call('/api/public-board/' + share.json.publicShare.token);
     check('public board hides archived cards', pub.status === 200 && !pub.json.board.lists.some(list => list.cards.some(card => card.id === 'card_archived')));
   }
+  {
+    // Account settings: a second session, profile and password changes, signing out other sessions.
+    const login = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'test@example.com', password: 'password123' }) });
+    const otherCookie = login.headers.get('set-cookie').split(';')[0];
+    const asOther = route => fetch(base + route, { headers: { cookie: otherCookie } });
+    check('account reports the other session', (await call('/api/account')).json.otherSessions === 1);
+    check('email change needs the current password', (await call('/api/account', 'PATCH', { name: 'Test User', email: 'new@example.com' })).status === 403);
+    const renamed = await call('/api/account', 'PATCH', { name: 'Renamed Person', email: 'new@example.com', currentPassword: 'password123' });
+    check('profile update', renamed.status === 200 && renamed.json.user.email === 'new@example.com' && renamed.json.user.avatar === 'RP');
+    check('wrong current password is rejected', (await call('/api/account/password', 'POST', { currentPassword: 'nope', newPassword: 'another-password' })).status === 403);
+    check('password change', (await call('/api/account/password', 'POST', { currentPassword: 'password123', newPassword: 'another-password' })).status === 200);
+    check('password change signs out other sessions', (await asOther('/api/revisions')).status === 401);
+    check('current session survives password change', (await call('/api/revisions')).status === 200);
+    const relogin = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'new@example.com', password: 'another-password' }) });
+    check('new password works', relogin.status === 200);
+    const third = relogin.headers.get('set-cookie').split(';')[0];
+    check('sign out other sessions', (await call('/api/account/sign-out-others', 'POST', {})).json.removed === 1 && (await fetch(base + '/api/revisions', { headers: { cookie: third } })).status === 401);
+  }
   check('oversized body returns 413', (await call('/api/data', 'PUT', JSON.stringify({ boards: [], pad: 'x'.repeat(8_100_000) }))).status === 413);
   check('invalid JSON returns 400', (await call('/api/data', 'PUT', '{not json')).status === 400);
   check('malformed path returns 400', (await fetch(base + '/%E0%A4%A')).status === 400);

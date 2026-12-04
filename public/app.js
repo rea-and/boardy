@@ -443,7 +443,7 @@ function renderApp() {
   const homeActive = state.view === 'home' ? ' active' : '';
   const starredActive = state.view === 'starred' ? ' active' : '';
   const boards = state.boards.map(item => '<button class=\"board-nav' + (state.view === 'board' && item.id === board.id ? ' active' : '') + '\" data-action=\"select-board\" data-id=\"' + esc(item.id) + '\" title=\"' + esc(item.title) + '\"><i class=\"board-color board-color-button\" data-action=\"change-board-color\" data-id=\"' + esc(item.id) + '\" role=\"button\" tabindex=\"0\" aria-label=\"Change color for ' + esc(item.title) + '\" title=\"Change board color\" style=\"background:' + safePublicColor(item.color) + '\"></i><span class=\"nav-label\">' + esc(item.title) + '</span>' + (item.starred ? '<span class=\"board-star\">★</span>' : '') + '</button>').join('');
-  $('#app').innerHTML = '<div class=\"app-shell ' + (state.sidebarCollapsed ? 'sidebar-collapsed' : '') + '\"><aside class=\"sidebar\" id=\"sidebar\"><div class=\"brand-row\"><div class=\"brand\"><span class=\"brand-mark\"><span></span><span></span></span><span class=\"brand-name\">Boardy</span></div><button class=\"icon-btn sidebar-collapse\" data-action=\"toggle-sidebar-collapse\" title=\"' + (state.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar') + '\" aria-label=\"' + (state.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar') + '\">' + (state.sidebarCollapsed ? '›' : '‹') + '</button></div><div class=\"workspace-label\">Workspace</div><div class=\"workspace\"><span class=\"workspace-avatar\">' + esc(initials(state.user.name)) + '</span><div><b>' + esc(state.user.name) + '\'s space</b><small>Personal workspace</small></div></div><div class=\"side-section\"><div class=\"side-heading\">Views</div><button class=\"nav-item' + homeActive + '\" data-action=\"home\" title=\"All cards\"><span>◈</span> All cards</button><button class=\"nav-item' + starredActive + '\" data-action=\"starred\" title=\"Starred cards\"><span>☆</span> Starred cards</button></div><div class=\"side-section\"><div class=\"side-heading\">Your boards</div><div id=\"board-nav\">' + boards + '</div><button class=\"board-nav add-board\" data-action=\"add-board\" title=\"Create a board\"><span style=\"font-size:18px\">＋</span> Create a board</button></div><div class=\"sidebar-bottom\"><button class=\"nav-item\" data-action=\"settings\" title=\"Workspace settings\"><span>⚙</span> Workspace settings</button><div class=\"profile\"><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span><div class=\"profile-info\"><b>' + esc(state.user.name) + '</b><span>' + esc(state.user.email) + '</span></div><button class=\"icon-btn\" data-action=\"logout\" aria-label=\"Log out\" title=\"Log out\">↪</button></div></div></aside><main class=\"main-shell\"><header class=\"topbar\"><button class=\"icon-btn mobile-menu\" data-action=\"toggle-sidebar\" aria-label=\"Open navigation\">☰</button><label class=\"search\"><span>⌕</span><input id=\"search\" value=\"' + esc(state.query) + '\" placeholder=\"Search cards in this board\" /><button id=\"search-clear\" class=\"search-clear ' + (state.query ? '' : 'hidden') + '\" data-action=\"clear-search\" aria-label=\"Clear search\">×</button><kbd>⌘ K</kbd></label><div class=\"top-actions\"><button class=\"icon-btn\" data-action=\"shortcuts\" title=\"Keyboard shortcuts (?)\" aria-label=\"Keyboard shortcuts\">?</button><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span></div></header><section class=\"board-head\"><div class=\"board-head-main\"><div class=\"board-title-line\"><button class=\"board-color board-color-button board-color-header\" data-action=\"change-board-color\" aria-label=\"Change board color\" title=\"Change board color\" style=\"background:' + safePublicColor(board.color) + '\"></button><h1 class=\"board-title\">' + esc(board.title) + '</h1><button class=\"icon-btn star-btn ' + (board.starred ? 'active' : '') + '\" data-action=\"toggle-star\" title=\"Star board\" aria-label=\"Star board\">★</button><button class=\"icon-btn\" data-action=\"rename-board\" title=\"Rename board\" aria-label=\"Rename board\">✎</button></div><button class=\"board-subtitle board-description-button\" data-action=\"edit-board-description\">' + esc(board.description || 'Add a board description') + '</button></div><div class=\"board-actions\"><button class=\"secondary-btn\" data-action=\"share\">♧ Share</button><button class=\"primary-btn\" data-action=\"add-card-top\">＋ Add card</button></div></section><section class=\"board-content\"><div class=\"board-toolbar\"><button class=\"toolbar-btn ' + (state.onlyDue ? 'active' : '') + '\" data-action=\"due-filter\">◷ Due soon</button><button class=\"toolbar-btn ' + (state.onlyStarred ? 'active' : '') + '\" data-action=\"starred-filter\">☆ Starred</button><button class=\"toolbar-btn\" data-action=\"settings\">⚙ Board Settings</button><span class=\"board-meta\">' + allCards(board).length + ' cards · Drag to reorder</span></div><div class=\"board-scroll\"><div class=\"columns\">' + renderColumns(board) + '<button class=\"add-list\" data-action=\"add-list\">＋ Add another list</button></div></div></section></main></div><div id=\"modal-root\"></div><div class=\"toast\"></div>';
+  $('#app').innerHTML = '<div class=\"app-shell ' + (state.sidebarCollapsed ? 'sidebar-collapsed' : '') + '\"><aside class=\"sidebar\" id=\"sidebar\"><div class=\"brand-row\"><div class=\"brand\"><span class=\"brand-mark\"><span></span><span></span></span><span class=\"brand-name\">Boardy</span></div><button class=\"icon-btn sidebar-collapse\" data-action=\"toggle-sidebar-collapse\" title=\"' + (state.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar') + '\" aria-label=\"' + (state.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar') + '\">' + (state.sidebarCollapsed ? '›' : '‹') + '</button></div><div class=\"workspace-label\">Workspace</div><div class=\"workspace\"><span class=\"workspace-avatar\">' + esc(initials(state.user.name)) + '</span><div><b>' + esc(state.user.name) + '\'s space</b><small>Personal workspace</small></div></div><div class=\"side-section\"><div class=\"side-heading\">Views</div><button class=\"nav-item' + homeActive + '\" data-action=\"home\" title=\"All cards\"><span>◈</span> All cards</button><button class=\"nav-item' + starredActive + '\" data-action=\"starred\" title=\"Starred cards\"><span>☆</span> Starred cards</button></div><div class=\"side-section\"><div class=\"side-heading\">Your boards</div><div id=\"board-nav\">' + boards + '</div><button class=\"board-nav add-board\" data-action=\"add-board\" title=\"Create a board\"><span style=\"font-size:18px\">＋</span> Create a board</button></div><div class=\"sidebar-bottom\"><button class=\"nav-item\" data-action=\"settings\" title=\"Workspace settings\"><span>⚙</span> Workspace settings</button><div class=\"profile\"><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span><button class=\"profile-info\" data-action=\"account\" title=\"Account settings\"><b>' + esc(state.user.name) + '</b><span>' + esc(state.user.email) + '</span></button><button class=\"icon-btn\" data-action=\"logout\" aria-label=\"Log out\" title=\"Log out\">↪</button></div></div></aside><main class=\"main-shell\"><header class=\"topbar\"><button class=\"icon-btn mobile-menu\" data-action=\"toggle-sidebar\" aria-label=\"Open navigation\">☰</button><label class=\"search\"><span>⌕</span><input id=\"search\" value=\"' + esc(state.query) + '\" placeholder=\"Search cards in this board\" /><button id=\"search-clear\" class=\"search-clear ' + (state.query ? '' : 'hidden') + '\" data-action=\"clear-search\" aria-label=\"Clear search\">×</button><kbd>⌘ K</kbd></label><div class=\"top-actions\"><button class=\"icon-btn\" data-action=\"shortcuts\" title=\"Keyboard shortcuts (?)\" aria-label=\"Keyboard shortcuts\">?</button><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span></div></header><section class=\"board-head\"><div class=\"board-head-main\"><div class=\"board-title-line\"><button class=\"board-color board-color-button board-color-header\" data-action=\"change-board-color\" aria-label=\"Change board color\" title=\"Change board color\" style=\"background:' + safePublicColor(board.color) + '\"></button><h1 class=\"board-title\">' + esc(board.title) + '</h1><button class=\"icon-btn star-btn ' + (board.starred ? 'active' : '') + '\" data-action=\"toggle-star\" title=\"Star board\" aria-label=\"Star board\">★</button><button class=\"icon-btn\" data-action=\"rename-board\" title=\"Rename board\" aria-label=\"Rename board\">✎</button></div><button class=\"board-subtitle board-description-button\" data-action=\"edit-board-description\">' + esc(board.description || 'Add a board description') + '</button></div><div class=\"board-actions\"><button class=\"secondary-btn\" data-action=\"share\">♧ Share</button><button class=\"primary-btn\" data-action=\"add-card-top\">＋ Add card</button></div></section><section class=\"board-content\"><div class=\"board-toolbar\"><button class=\"toolbar-btn ' + (state.onlyDue ? 'active' : '') + '\" data-action=\"due-filter\">◷ Due soon</button><button class=\"toolbar-btn ' + (state.onlyStarred ? 'active' : '') + '\" data-action=\"starred-filter\">☆ Starred</button><button class=\"toolbar-btn\" data-action=\"settings\">⚙ Board Settings</button><span class=\"board-meta\">' + allCards(board).length + ' cards · Drag to reorder</span></div><div class=\"board-scroll\"><div class=\"columns\">' + renderColumns(board) + '<button class=\"add-list\" data-action=\"add-list\">＋ Add another list</button></div></div></section></main></div><div id=\"modal-root\"></div><div class=\"toast\"></div>';
   $('.board-meta').textContent = allCards(board).length + ' cards';
   const mobileMenu = $('[data-action="toggle-sidebar"]');
   mobileMenu?.setAttribute('aria-controls', 'sidebar');
@@ -802,6 +802,60 @@ function setCardArchived(boardId, listId, cardId, archived) {
   if (modal) renderModal();
   return true;
 }
+function renderAccountModal() {
+  const user = state.user;
+  const isDemo = user.email === 'demo@boardy.local';
+  const sessionsCopy = modal.otherSessions === undefined ? 'Checking other sessions…' : modal.otherSessions ? 'You are signed in on ' + modal.otherSessions + (modal.otherSessions === 1 ? ' other browser or device.' : ' other browsers or devices.') : 'This is your only active session.';
+  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>Account</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body account-body">'
+    + (isDemo ? '<p class="modal-hint">The shared demo account can’t be changed. Create your own account to manage these settings.</p>' : '')
+    + '<form id="account-profile-form" class="account-form"><div class="modal-label" style="margin-top:0">Profile</div><div class="field"><label for="account-name">Name</label><input id="account-name" autocomplete="name" value="' + esc(user.name) + '" required minlength="2" /></div><div class="field"><label for="account-email">Email address</label><input id="account-email" type="email" autocomplete="email" value="' + esc(user.email) + '" required /></div><div class="field account-email-password" hidden><label for="account-email-password">Current password</label><input id="account-email-password" type="password" autocomplete="current-password" /><small class="modal-hint">Required to change your email address.</small></div><button class="primary-btn" type="submit">Save profile</button></form>'
+    + '<form id="account-password-form" class="account-form"><div class="modal-label">Password</div><div class="field"><label for="account-current-password">Current password</label><input id="account-current-password" type="password" autocomplete="current-password" required /></div><div class="field"><label for="account-new-password">New password</label><input id="account-new-password" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required /></div><div class="field"><label for="account-confirm-password">Confirm new password</label><input id="account-confirm-password" type="password" autocomplete="new-password" minlength="8" required /></div><button class="secondary-btn" type="submit">Change password</button><small class="modal-hint">Changing your password signs you out everywhere else.</small></form>'
+    + '<div class="modal-label">Sessions</div><div class="account-sessions"><span id="account-sessions-copy">' + esc(sessionsCopy) + '</span><button class="secondary-btn" data-action="sign-out-others" ' + (modal.otherSessions ? '' : 'disabled') + '>Sign out other sessions</button></div>'
+    + '</div></div></div>';
+  if (isDemo) $('#modal-root').querySelectorAll('.account-form input, .account-form button').forEach(element => { element.disabled = true; });
+  const emailInput = $('#account-email');
+  emailInput.addEventListener('input', () => { $('.account-email-password').hidden = emailInput.value.trim().toLowerCase() === user.email; });
+  $('#account-profile-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      const result = await api('/api/account', { method: 'PATCH', body: JSON.stringify({ name: $('#account-name').value, email: emailInput.value, currentPassword: $('#account-email-password').value }) });
+      applyAccountUser(result.user);
+      notify('Profile updated');
+    } catch (error) { button.disabled = false; notify(error.message); }
+  });
+  $('#account-password-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    if ($('#account-new-password').value !== $('#account-confirm-password').value) return notify('The new passwords don’t match');
+    const button = event.currentTarget.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      await api('/api/account/password', { method: 'POST', body: JSON.stringify({ currentPassword: $('#account-current-password').value, newPassword: $('#account-new-password').value }) });
+      modal.otherSessions = 0;
+      renderModal();
+      notify('Password changed. Other sessions were signed out.');
+    } catch (error) { button.disabled = false; notify(error.message); }
+  });
+  if (modal.otherSessions === undefined) loadAccountSessions();
+}
+async function loadAccountSessions() {
+  try {
+    const result = await api('/api/account');
+    if (modal?.type !== 'account') return;
+    modal.otherSessions = result.otherSessions;
+    renderModal();
+  } catch (error) { if (error.status === 401) handleSessionExpired(); }
+}
+// Updates the signed-in user everywhere their name appears without losing the open dialog.
+function applyAccountUser(user) {
+  state.user = { ...state.user, ...user };
+  state.boards.forEach(board => (board.members || []).forEach(member => { if (member.id === user.id) { member.name = user.name; member.initials = user.avatar; } }));
+  const keep = modal;
+  renderApp();
+  modal = keep;
+  renderModal();
+}
 function renderListMenuModal() {
   const board = currentBoard();
   const list = board.lists.find(item => item.id === modal.listId);
@@ -993,6 +1047,7 @@ function renderModal() {
   if (modal.type === 'share') { renderShareModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'shortcuts') { renderShortcutsModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'archived-cards') { renderArchivedCardsModal(); finishModalRender(previousModel, focusRef); return; }
+  if (modal.type === 'account') { renderAccountModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'list-menu') { renderListMenuModal(); finishModalRender(previousModel, focusRef); return; }
   const board = currentBoard();
   const selected = selectedCard(); const card = selected.card; const list = selected.list;
@@ -1047,6 +1102,7 @@ function renderSettings() {
   const themes = themeOptions.map(theme => '<button class=\"theme-choice ' + (state.theme === theme.id ? 'active' : '') + '\" data-action=\"set-theme\" data-theme=\"' + theme.id + '\"><strong>' + theme.name + '</strong><div class=\"theme-preview ' + theme.preview + '\"></div></button>').join('');
   $('#modal-root').innerHTML = '<div class=\"modal-layer\" data-action=\"close-modal\"><div class=\"modal\" data-stop><div class=\"modal-head\"><h2>Customize your space</h2><button class=\"icon-btn close\" data-action=\"close-modal\" aria-label=\"Close\">×</button></div><div class=\"modal-body\"><div class=\"modal-label\" style=\"margin-top:0\">Theme</div><div class=\"settings-grid theme-grid\">' + themes + '</div><div class=\"modal-label\">Wallpaper</div><div class=\"settings-grid\"><button class=\"wallpaper-choice ' + (state.wallpaper === 'aurora' ? 'active' : '') + '\" data-action=\"set-wallpaper\" data-wallpaper=\"aurora\"><div class=\"wallpaper-swatch wallpaper-aurora\"></div><span>Aurora</span></button><button class=\"wallpaper-choice ' + (state.wallpaper === 'night' ? 'active' : '') + '\" data-action=\"set-wallpaper\" data-wallpaper=\"night\"><div class=\"wallpaper-swatch wallpaper-night\"></div><span>Night sky</span></button><button class=\"wallpaper-choice ' + (state.wallpaper === 'sand' ? 'active' : '') + '\" data-action=\"set-wallpaper\" data-wallpaper=\"sand\"><div class=\"wallpaper-swatch wallpaper-sand\"></div><span>Warm sand</span></button><button class=\"wallpaper-choice ' + (state.wallpaper && state.wallpaper.startsWith('data:') ? 'active' : '') + '\" data-action=\"upload-wallpaper\"><div class=\"wallpaper-swatch wallpaper-file\"></div><span>Upload image</span></button></div><div class=\"upload-row\"><span>Choose a custom image from your device. It stays in your Boardy workspace.</span><label class=\"secondary-btn\" style=\"font-size:12px;white-space:nowrap\">Browse<input id=\"wallpaper-input\" type=\"file\" accept=\"image/*\" hidden /></label></div></div></div></div>';
   $('#modal-root .modal-body').insertAdjacentHTML('beforeend', '<div class="modal-label">Backup</div><div class="backup-panel"><div><strong>Portable workspace backup</strong><p>Export every board, card, attachment, theme, wallpaper, and layout preference to one JSON file.</p></div><div class="backup-actions"><button class="secondary-btn" data-action="export-backup">↓ Export</button><label class="secondary-btn">↑ Import<input id="backup-input" type="file" accept="application/json,.json" hidden /></label></div></div>');
+  $('#modal-root .modal-body').insertAdjacentHTML('afterbegin', '<div class="settings-account-row"><span class="avatar">' + esc(state.user.avatar || initials(state.user.name)) + '</span><div><strong>' + esc(state.user.name) + '</strong><small>' + esc(state.user.email) + '</small></div><button class="secondary-btn" data-action="account">Manage account</button></div>');
   $('#wallpaper-input').addEventListener('change', handleWallpaper);
   $('#backup-input').addEventListener('change', handleBackupImport);
   $('#modal-root .modal-head h2').textContent = 'Workspace Settings';
@@ -1281,6 +1337,15 @@ function handleAction(action, target) {
   }
   if (action === 'revoke-invitation') return revokeBoardInvitation(target.dataset.invitationId);
   if (action === 'logout') return logout();
+  if (action === 'account') { modal = { type: 'account', previousModal: modal?.type === 'settings' ? modal : null }; return renderModal(); }
+  if (action === 'sign-out-others') {
+    target.disabled = true;
+    api('/api/account/sign-out-others', { method: 'POST', body: '{}' }).then(result => {
+      if (modal?.type === 'account') { modal.otherSessions = 0; renderModal(); }
+      notify(result.removed === 1 ? 'Signed out 1 other session' : 'Signed out ' + result.removed + ' other sessions');
+    }).catch(error => { target.disabled = false; notify(error.message); });
+    return;
+  }
   if (!modal || modal.type !== 'card') {
     if (action === 'set-theme') { state.theme = target.dataset.theme; setPreferences(); persist(); renderSettings(); }
     if (action === 'set-wallpaper') { state.wallpaper = target.dataset.wallpaper; setPreferences(); persist(); renderSettings(); }
@@ -1386,7 +1451,7 @@ document.addEventListener('click', event => {
   if (!target) return;
   if (target.dataset.action === 'close-modal' && event.target.closest('[data-stop]') && !event.target.classList.contains('close')) return;
   if (window.innerWidth <= 900 && sidebar?.classList.contains('open') && target.closest('#sidebar') && target.dataset.action !== 'toggle-sidebar') { sidebar.classList.remove('open'); $('[data-action="toggle-sidebar"]')?.setAttribute('aria-expanded', 'false'); }
-  if (!modal && ['open-card', 'open-overview-card', 'settings', 'board-settings', 'archived-boards', 'add-board', 'change-board-color', 'rename-board', 'edit-board-description', 'add-list', 'rename-list', 'list-menu', 'archived-cards', 'add-card-top', 'add-card', 'share', 'invite', 'shortcuts', 'delete-board'].includes(target.dataset.action)) dialogReturnFocus = target;
+  if (!modal && ['open-card', 'open-overview-card', 'settings', 'board-settings', 'archived-boards', 'add-board', 'change-board-color', 'rename-board', 'edit-board-description', 'add-list', 'rename-list', 'list-menu', 'archived-cards', 'account', 'add-card-top', 'add-card', 'share', 'invite', 'shortcuts', 'delete-board'].includes(target.dataset.action)) dialogReturnFocus = target;
   handleAction(target.dataset.action, target);
 });
 document.addEventListener('keydown', event => {
