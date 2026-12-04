@@ -674,3 +674,12 @@
 .composer-paste span{flex:1 0 100%}
 .composer-paste .primary-btn,.composer-paste .ghost-btn{flex:none;width:auto;padding:7px 10px;font-size:12px;min-height:0;cursor:pointer}
 @media(max-width:900px){.composer-hint{display:none}.composer-actions .primary-btn{min-height:40px}}
+
+/* Card filters */
+.filter-options{display:grid;gap:3px}
+.filter-option{display:flex;align-items:center;gap:9px;width:100%;padding:8px 7px;border:0;border-radius:7px;background:transparent;color:var(--muted);font-size:13px;text-align:left;cursor:pointer}
+.filter-option:hover,.filter-option:focus-visible{background:var(--surface-2);color:var(--ink)}
+.filter-option.selected{background:var(--surface-3);color:var(--ink)}
+.filter-option .label-dot{width:11px;height:11px}
+.modal-form-footer [data-action="clear-board-filters"]{margin-right:auto;cursor:pointer}
+.modal-form-footer [data-action="clear-board-filters"]:disabled{opacity:.45;cursor:default}

@@ -64,7 +64,7 @@ const boardColorOptions = [
 const backupFormat = 'boardy-backup';
 const backupVersion = 1;
 const maxBackupBytes = 7_000_000;
-let state = { user: null, boards: [], theme: 'dark', wallpaper: 'aurora', sidebarCollapsed: false, boardId: null, view: 'board', query: '', onlyDue: false, onlyStarred: false };
+let state = { user: null, boards: [], theme: 'dark', wallpaper: 'aurora', sidebarCollapsed: false, boardId: null, view: 'board', query: '', onlyDue: false, onlyStarred: false, onlyMine: false, labelFilter: [], memberFilter: [] };
 let modal = null;
 let cardSaveStatus = 'Saved';
 let saveTimer;
@@ -186,6 +186,27 @@ function canEditBoard(board = currentBoard()) { return boardRole(board) !== 'vie
 function canManageBoard(board = currentBoard()) { return boardRole(board) === 'owner'; }
 const liveCards = list => (list.cards || []).filter(card => !card.archived);
 function allCards(board = currentBoard()) { return (board && board.lists || []).flatMap(list => liveCards(list).map(card => ({ card, list }))); }
+// Seeded boards assign "member_you", which stands for the board owner.
+function cardMemberIds(card, board) {
+  const owner = (board?.members || []).find(member => member.role === 'owner');
+  return (card.members || []).map(id => id === 'member_you' ? (owner?.id || board?.ownerId || state.user?.id) : id);
+}
+function isAssignedToMe(card, board) { return Boolean(state.user) && cardMemberIds(card, board).includes(state.user.id); }
+function boardFilterCount() { return state.labelFilter.length + state.memberFilter.length; }
+function cardMatchesBoardFilters(card, board) {
+  if (state.onlyMine && !isAssignedToMe(card, board)) return false;
+  if (state.labelFilter.length && !(card.labels || []).some(label => state.labelFilter.includes(String(label.name || '').trim().toLowerCase()))) return false;
+  if (state.memberFilter.length && !cardMemberIds(card, board).some(id => state.memberFilter.includes(id))) return false;
+  return true;
+}
+function boardLabels(board = currentBoard()) {
+  const byName = new Map();
+  (board?.lists || []).flatMap(list => liveCards(list)).flatMap(card => card.labels || []).forEach(label => {
+    const key = String(label.name || '').trim().toLowerCase();
+    if (key && !byName.has(key)) byName.set(key, { key, name: String(label.name).trim(), color: label.color || 'teal' });
+  });
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
 function archivedCards(board = currentBoard()) { return (board && board.lists || []).flatMap(list => (list.cards || []).filter(card => card.archived).map(card => ({ card, list }))); }
 function moveCard(cardId, fromListId, toListId, targetCardId = null, placeAfter = false) {
   const board = currentBoard();
@@ -328,7 +349,7 @@ function resetClientState() {
   modal = null;
   dialogModel = null;
   dialogReturnFocus = null;
-  state = { user: null, boards: [], theme: state.theme, wallpaper: state.wallpaper, sidebarCollapsed: false, boardId: null, view: 'board', query: '', onlyDue: false, onlyStarred: false };
+  state = { user: null, boards: [], theme: state.theme, wallpaper: state.wallpaper, sidebarCollapsed: false, boardId: null, view: 'board', query: '', onlyDue: false, onlyStarred: false, onlyMine: false, labelFilter: [], memberFilter: [] };
 }
 function handleSessionExpired() {
   resetClientState();
@@ -508,7 +529,7 @@ function renderApp() {
   const homeActive = state.view === 'home' ? ' active' : '';
   const starredActive = state.view === 'starred' ? ' active' : '';
   const boards = state.boards.map(item => '<button class=\"board-nav' + (state.view === 'board' && item.id === board.id ? ' active' : '') + '\" data-action=\"select-board\" data-id=\"' + esc(item.id) + '\" title=\"' + esc(item.title) + '\"><i class=\"board-color board-color-button\" data-action=\"change-board-color\" data-id=\"' + esc(item.id) + '\" role=\"button\" tabindex=\"0\" aria-label=\"Change color for ' + esc(item.title) + '\" title=\"Change board color\" style=\"background:' + safePublicColor(item.color) + '\"></i><span class=\"nav-label\">' + esc(item.title) + '</span>' + (item.starred ? '<span class=\"board-star\">★</span>' : '') + '</button>').join('');
-  $('#app').innerHTML = '<div class=\"app-shell ' + (state.sidebarCollapsed ? 'sidebar-collapsed' : '') + '\"><aside class=\"sidebar\" id=\"sidebar\"><div class=\"brand-row\"><div class=\"brand\"><span class=\"brand-mark\"><span></span><span></span></span><span class=\"brand-name\">Boardy</span></div><button class=\"icon-btn sidebar-collapse\" data-action=\"toggle-sidebar-collapse\" title=\"' + (state.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar') + '\" aria-label=\"' + (state.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar') + '\">' + (state.sidebarCollapsed ? '›' : '‹') + '</button></div><div class=\"workspace-label\">Workspace</div><div class=\"workspace\"><span class=\"workspace-avatar\">' + esc(initials(state.user.name)) + '</span><div><b>' + esc(state.user.name) + '\'s space</b><small>Personal workspace</small></div></div><div class=\"side-section\"><div class=\"side-heading\">Views</div><button class=\"nav-item' + homeActive + '\" data-action=\"home\" title=\"All cards\"><span>◈</span> All cards</button><button class=\"nav-item' + starredActive + '\" data-action=\"starred\" title=\"Starred cards\"><span>☆</span> Starred cards</button></div><div class=\"side-section\"><div class=\"side-heading\">Your boards</div><div id=\"board-nav\">' + boards + '</div><button class=\"board-nav add-board\" data-action=\"add-board\" title=\"Create a board\"><span style=\"font-size:18px\">＋</span> Create a board</button></div><div class=\"sidebar-bottom\"><button class=\"nav-item\" data-action=\"settings\" title=\"Workspace settings\"><span>⚙</span> Workspace settings</button><div class=\"profile\"><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span><button class=\"profile-info\" data-action=\"account\" title=\"Account settings\"><b>' + esc(state.user.name) + '</b><span>' + esc(state.user.email) + '</span></button><button class=\"icon-btn\" data-action=\"logout\" aria-label=\"Log out\" title=\"Log out\">↪</button></div></div></aside><main class=\"main-shell\"><header class=\"topbar\"><button class=\"icon-btn mobile-menu\" data-action=\"toggle-sidebar\" aria-label=\"Open navigation\">☰</button><label class=\"search\"><span>⌕</span><input id=\"search\" value=\"' + esc(state.query) + '\" placeholder=\"Search cards in this board\" /><button id=\"search-clear\" class=\"search-clear ' + (state.query ? '' : 'hidden') + '\" data-action=\"clear-search\" aria-label=\"Clear search\">×</button><kbd>⌘ K</kbd></label><div class=\"top-actions\"><button class=\"icon-btn\" data-action=\"shortcuts\" title=\"Keyboard shortcuts (?)\" aria-label=\"Keyboard shortcuts\">?</button><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span></div></header><section class=\"board-head\"><div class=\"board-head-main\"><div class=\"board-title-line\"><button class=\"board-color board-color-button board-color-header\" data-action=\"change-board-color\" aria-label=\"Change board color\" title=\"Change board color\" style=\"background:' + safePublicColor(board.color) + '\"></button><h1 class=\"board-title\">' + esc(board.title) + '</h1><button class=\"icon-btn star-btn ' + (board.starred ? 'active' : '') + '\" data-action=\"toggle-star\" title=\"Star board\" aria-label=\"Star board\">★</button><button class=\"icon-btn\" data-action=\"rename-board\" title=\"Rename board\" aria-label=\"Rename board\">✎</button></div><button class=\"board-subtitle board-description-button\" data-action=\"edit-board-description\">' + esc(board.description || 'Add a board description') + '</button></div><div class=\"board-actions\"><button class=\"secondary-btn\" data-action=\"share\">♧ Share</button><button class=\"primary-btn\" data-action=\"add-card-top\">＋ Add card</button></div></section><section class=\"board-content\"><div class=\"board-toolbar\"><button class=\"toolbar-btn ' + (state.onlyDue ? 'active' : '') + '\" data-action=\"due-filter\">◷ Due soon</button><button class=\"toolbar-btn ' + (state.onlyStarred ? 'active' : '') + '\" data-action=\"starred-filter\">☆ Starred</button><button class=\"toolbar-btn\" data-action=\"settings\">⚙ Board Settings</button><span class=\"board-meta\">' + allCards(board).length + ' cards · Drag to reorder</span></div><div class=\"board-scroll\"><div class=\"columns\">' + renderColumns(board) + '<button class=\"add-list\" data-action=\"add-list\">＋ Add another list</button></div></div></section></main></div><div id=\"modal-root\"></div><div class=\"toast\"></div>';
+  $('#app').innerHTML = '<div class=\"app-shell ' + (state.sidebarCollapsed ? 'sidebar-collapsed' : '') + '\"><aside class=\"sidebar\" id=\"sidebar\"><div class=\"brand-row\"><div class=\"brand\"><span class=\"brand-mark\"><span></span><span></span></span><span class=\"brand-name\">Boardy</span></div><button class=\"icon-btn sidebar-collapse\" data-action=\"toggle-sidebar-collapse\" title=\"' + (state.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar') + '\" aria-label=\"' + (state.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar') + '\">' + (state.sidebarCollapsed ? '›' : '‹') + '</button></div><div class=\"workspace-label\">Workspace</div><div class=\"workspace\"><span class=\"workspace-avatar\">' + esc(initials(state.user.name)) + '</span><div><b>' + esc(state.user.name) + '\'s space</b><small>Personal workspace</small></div></div><div class=\"side-section\"><div class=\"side-heading\">Views</div><button class=\"nav-item' + homeActive + '\" data-action=\"home\" title=\"All cards\"><span>◈</span> All cards</button><button class=\"nav-item' + starredActive + '\" data-action=\"starred\" title=\"Starred cards\"><span>☆</span> Starred cards</button></div><div class=\"side-section\"><div class=\"side-heading\">Your boards</div><div id=\"board-nav\">' + boards + '</div><button class=\"board-nav add-board\" data-action=\"add-board\" title=\"Create a board\"><span style=\"font-size:18px\">＋</span> Create a board</button></div><div class=\"sidebar-bottom\"><button class=\"nav-item\" data-action=\"settings\" title=\"Workspace settings\"><span>⚙</span> Workspace settings</button><div class=\"profile\"><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span><button class=\"profile-info\" data-action=\"account\" title=\"Account settings\"><b>' + esc(state.user.name) + '</b><span>' + esc(state.user.email) + '</span></button><button class=\"icon-btn\" data-action=\"logout\" aria-label=\"Log out\" title=\"Log out\">↪</button></div></div></aside><main class=\"main-shell\"><header class=\"topbar\"><button class=\"icon-btn mobile-menu\" data-action=\"toggle-sidebar\" aria-label=\"Open navigation\">☰</button><label class=\"search\"><span>⌕</span><input id=\"search\" value=\"' + esc(state.query) + '\" placeholder=\"Search cards in this board\" /><button id=\"search-clear\" class=\"search-clear ' + (state.query ? '' : 'hidden') + '\" data-action=\"clear-search\" aria-label=\"Clear search\">×</button><kbd>⌘ K</kbd></label><div class=\"top-actions\"><button class=\"icon-btn\" data-action=\"shortcuts\" title=\"Keyboard shortcuts (?)\" aria-label=\"Keyboard shortcuts\">?</button><span class=\"avatar\">' + esc(state.user.avatar || initials(state.user.name)) + '</span></div></header><section class=\"board-head\"><div class=\"board-head-main\"><div class=\"board-title-line\"><button class=\"board-color board-color-button board-color-header\" data-action=\"change-board-color\" aria-label=\"Change board color\" title=\"Change board color\" style=\"background:' + safePublicColor(board.color) + '\"></button><h1 class=\"board-title\">' + esc(board.title) + '</h1><button class=\"icon-btn star-btn ' + (board.starred ? 'active' : '') + '\" data-action=\"toggle-star\" title=\"Star board\" aria-label=\"Star board\">★</button><button class=\"icon-btn\" data-action=\"rename-board\" title=\"Rename board\" aria-label=\"Rename board\">✎</button></div><button class=\"board-subtitle board-description-button\" data-action=\"edit-board-description\">' + esc(board.description || 'Add a board description') + '</button></div><div class=\"board-actions\"><button class=\"secondary-btn\" data-action=\"share\">♧ Share</button><button class=\"primary-btn\" data-action=\"add-card-top\">＋ Add card</button></div></section><section class=\"board-content\"><div class=\"board-toolbar\"><button class=\"toolbar-btn ' + (state.onlyDue ? 'active' : '') + '\" data-action=\"due-filter\">◷ Due soon</button><button class=\"toolbar-btn ' + (state.onlyStarred ? 'active' : '') + '\" data-action=\"starred-filter\">☆ Starred</button><button class=\"toolbar-btn ' + (state.onlyMine ? 'active' : '') + '\" data-action=\"mine-filter\" aria-pressed=\"' + state.onlyMine + '\">♙ Assigned to me</button><button class=\"toolbar-btn ' + (boardFilterCount() ? 'active' : '') + '\" data-action=\"board-filters\">⚲ Filter' + (boardFilterCount() ? ' · ' + boardFilterCount() : '') + '</button><button class=\"toolbar-btn\" data-action=\"settings\">⚙ Board Settings</button><span class=\"board-meta\">' + allCards(board).length + ' cards · Drag to reorder</span></div><div class=\"board-scroll\"><div class=\"columns\">' + renderColumns(board) + '<button class=\"add-list\" data-action=\"add-list\">＋ Add another list</button></div></div></section></main></div><div id=\"modal-root\"></div><div class=\"toast\"></div>';
   $('.board-meta').textContent = allCards(board).length + ' cards';
   const mobileMenu = $('[data-action="toggle-sidebar"]');
   mobileMenu?.setAttribute('aria-controls', 'sidebar');
@@ -538,7 +559,7 @@ function overviewCards() {
   return state.boards.filter(board => !board.archived).map(board => ({
     board,
     items: (board.lists || []).flatMap(list => liveCards(list).map(card => ({ card, list })))
-      .filter(({ card }) => (state.view !== 'starred' || card.starred) && (!state.onlyDue || isDueSoon(card.due)) && (!search || searchableCard(card).includes(search)))
+      .filter(({ card }) => (state.view !== 'starred' || card.starred) && (!state.onlyDue || isDueSoon(card.due)) && (!state.onlyMine || isAssignedToMe(card, board)) && (!search || searchableCard(card).includes(search)))
   })).filter(group => group.items.length);
 }
 function renderOverviewRow(board, list, card) {
@@ -558,7 +579,7 @@ function renderOverviewList() {
   if (!container) return;
   const groups = overviewCards();
   const count = groups.reduce((sum, group) => sum + group.items.length, 0);
-  const filtering = Boolean(state.query.trim() || state.onlyDue);
+  const filtering = Boolean(state.query.trim() || state.onlyDue || state.onlyMine);
   const emptyTitle = filtering ? 'No matching cards' : state.view === 'starred' ? 'No starred cards yet' : 'No cards yet';
   const emptyHint = filtering ? 'Try another search or filter.' : state.view === 'starred' ? 'Star a card on any board to keep it here.' : 'Cards from all your boards will appear here.';
   container.innerHTML = groups.length ? groups.map(group => '<section class="overview-group"><header><i class="board-color" style="background:' + safePublicColor(group.board.color) + '"></i><button class="overview-board-link" data-action="select-board" data-id="' + esc(group.board.id) + '">' + esc(group.board.title) + '</button><span class="count">' + group.items.length + '</span></header><div class="overview-rows">' + group.items.map(item => renderOverviewRow(group.board, item.list, item.card)).join('') + '</div></section>').join('') : '<div class="empty"><strong>' + emptyTitle + '</strong><span>' + emptyHint + '</span></div>';
@@ -571,7 +592,7 @@ function renderOverviewShell() {
   const content = $('.board-content');
   if (!content) return;
   content.classList.add('overview');
-  content.innerHTML = '<section class="board-head overview-head"><div class="board-head-main"><h1 class="board-title">' + (starred ? 'Starred cards' : 'All cards') + '</h1><p class="board-subtitle">' + (starred ? 'Starred cards from every board you can open.' : 'Every card across your active boards.') + '</p></div></section><div class="board-toolbar"><button class="toolbar-btn ' + (state.onlyDue ? 'active' : '') + '" data-action="overview-due-filter">◷ Due soon</button><span class="board-meta"></span></div><div class="board-scroll overview-scroll"><div id="overview-list" class="overview-list"></div></div>';
+  content.innerHTML = '<section class="board-head overview-head"><div class="board-head-main"><h1 class="board-title">' + (starred ? 'Starred cards' : 'All cards') + '</h1><p class="board-subtitle">' + (starred ? 'Starred cards from every board you can open.' : 'Every card across your active boards.') + '</p></div></section><div class="board-toolbar"><button class="toolbar-btn ' + (state.onlyDue ? 'active' : '') + '" data-action="overview-due-filter">◷ Due soon</button><button class="toolbar-btn ' + (state.onlyMine ? 'active' : '') + '" data-action="mine-filter" aria-pressed="' + state.onlyMine + '">♙ Assigned to me</button><span class="board-meta"></span></div><div class="board-scroll overview-scroll"><div id="overview-list" class="overview-list"></div></div>';
   const search = $('#search');
   if (search) search.placeholder = 'Search cards in all boards';
   renderOverviewList();
@@ -579,10 +600,10 @@ function renderOverviewShell() {
 function renderEmptyWorkspace() { document.title = 'Boardy'; const hasArchived = state.boards.some(board => board.archived); $('#app').innerHTML = '<div class=\"empty\" style=\"min-height:100vh;display:grid;place-items:center\"><div><strong>' + (hasArchived ? 'Your active boards are clear.' : 'Your workspace is ready.') + '</strong><span>' + (hasArchived ? 'Restore an archived board or create a new one.' : 'Create your first board to get started.') + '</span><div class=\"empty-actions\"><button class=\"primary-btn\" data-action=\"add-board\">Create a board</button>' + (hasArchived ? '<button class=\"secondary-btn\" data-action=\"archived-boards\">View archived boards</button>' : '') + '</div></div></div><div id=\"modal-root\"></div><div class=\"toast\"></div>'; }
 function renderColumns(board) {
   const search = state.query.toLowerCase().trim();
-  const filtering = Boolean(search || state.onlyDue || state.onlyStarred);
+  const filtering = Boolean(search || state.onlyDue || state.onlyStarred || state.onlyMine || boardFilterCount());
   const editable = canEditBoard(board);
   return (board.lists || []).map((list, listIndex) => {
-    const cards = liveCards(list).filter(card => (!search || searchableCard(card).includes(search)) && (!state.onlyDue || isDueSoon(card.due)) && (!state.onlyStarred || card.starred));
+    const cards = liveCards(list).filter(card => (!search || searchableCard(card).includes(search)) && (!state.onlyDue || isDueSoon(card.due)) && (!state.onlyStarred || card.starred) && cardMatchesBoardFilters(card, board));
     const title = editable ? '<button class="column-title" data-action="rename-list" data-id="' + esc(list.id) + '" title="Rename list" aria-label="Rename ' + esc(list.title) + '">' + esc(list.title) + '</button>' : '<span class="column-title-text">' + esc(list.title) + '</span>';
     const controls = editable
       ? [
@@ -988,6 +1009,14 @@ function applyAccountUser(user) {
   modal = keep;
   renderModal();
 }
+function renderBoardFiltersModal() {
+  const board = currentBoard();
+  const labels = boardLabels(board);
+  const members = (board.members || []).filter(member => member && member.id);
+  const labelRows = labels.length ? labels.map(label => { const on = state.labelFilter.includes(label.key); return '<button class="filter-option ' + (on ? 'selected' : '') + '" data-action="toggle-label-filter" data-key="' + esc(label.key) + '" aria-pressed="' + on + '"><span class="label-dot ' + esc(label.color) + '"></span><span>' + esc(label.name) + '</span><span class="member-check">' + (on ? '✓' : '') + '</span></button>'; }).join('') : '<p class="modal-hint">No labels on this board yet.</p>';
+  const memberRows = members.length ? members.map(member => { const on = state.memberFilter.includes(member.id); return '<button class="filter-option ' + (on ? 'selected' : '') + '" data-action="toggle-member-filter" data-member-id="' + esc(member.id) + '" aria-pressed="' + on + '"><span class="member-avatar" style="background:' + safePublicColor(member.color) + '">' + esc(member.initials || initials(member.name)) + '</span><span>' + esc(member.name) + '</span><span class="member-check">' + (on ? '✓' : '') + '</span></button>'; }).join('') : '<p class="modal-hint">No members on this board yet.</p>';
+  $('#modal-root').innerHTML = '<div class="modal-layer" data-action="close-modal"><div class="modal modal--small" data-stop><div class="modal-head"><h2>Filter cards</h2><button class="icon-btn close" data-action="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p class="modal-hint">Show cards that have at least one of the selected labels. When you also pick members, cards must be assigned to at least one of them.</p><div class="modal-label">Labels</div><div class="filter-options">' + labelRows + '</div><div class="modal-label">Members</div><div class="filter-options">' + memberRows + '</div></div><div class="modal-form-footer"><button class="ghost-btn" data-action="clear-board-filters" ' + (boardFilterCount() ? '' : 'disabled') + '>Clear filters</button><button class="primary-btn close" data-action="close-modal">Done</button></div></div></div>';
+}
 function renderListMenuModal() {
   const board = currentBoard();
   const list = board.lists.find(item => item.id === modal.listId);
@@ -1180,6 +1209,7 @@ function renderModal() {
   if (modal.type === 'shortcuts') { renderShortcutsModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'archived-cards') { renderArchivedCardsModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'account') { renderAccountModal(); finishModalRender(previousModel, focusRef); return; }
+  if (modal.type === 'board-filters') { renderBoardFiltersModal(); finishModalRender(previousModel, focusRef); return; }
   if (modal.type === 'list-menu') { renderListMenuModal(); finishModalRender(previousModel, focusRef); return; }
   const board = currentBoard();
   const selected = selectedCard(); const card = selected.card; const list = selected.list;
@@ -1343,6 +1373,15 @@ function handleAction(action, target) {
     state.boardId = cardBoard.id;
     return openCard(target.dataset.id, target.dataset.list);
   }
+  if (action === 'mine-filter') { state.onlyMine = !state.onlyMine; return renderApp(); }
+  if (action === 'board-filters') { modal = { type: 'board-filters' }; return renderModal(); }
+  if (action === 'toggle-label-filter' || action === 'toggle-member-filter') {
+    const field = action === 'toggle-label-filter' ? 'labelFilter' : 'memberFilter';
+    const value = action === 'toggle-label-filter' ? target.dataset.key : target.dataset.memberId;
+    state[field] = state[field].includes(value) ? state[field].filter(item => item !== value) : state[field].concat(value);
+    const keep = modal; renderApp(); modal = keep; return renderModal();
+  }
+  if (action === 'clear-board-filters') { state.labelFilter = []; state.memberFilter = []; const keep = modal; renderApp(); modal = keep; return renderModal(); }
   if (action === 'overview-due-filter') { state.onlyDue = !state.onlyDue; return renderApp(); }
   if (action.startsWith('move-card-')) {
     const listIndex = board.lists.findIndex(list => list.id === target.dataset.list);
@@ -1418,7 +1457,7 @@ function handleAction(action, target) {
   if (action === 'toggle-sidebar') { const sidebar = $('#sidebar'); const isOpen = sidebar.classList.toggle('open'); target.setAttribute('aria-expanded', isOpen); return; }
   if (action === 'toggle-sidebar-collapse') { state.sidebarCollapsed = !state.sidebarCollapsed; persist(); return renderApp(); }
   if (action === 'clear-search') { state.query = ''; renderApp(); $('#search').focus(); return; }
-  if (action === 'select-board') { composer = null; const selectedBoard = state.boards.find(item => item.id === target.dataset.id && !item.archived); if (!selectedBoard) return; state.boardId = selectedBoard.id; state.view = 'board'; state.query = ''; rememberBoard(selectedBoard); updateBoardUrl(selectedBoard); $('#sidebar')?.classList.remove('open'); return renderApp(); }
+  if (action === 'select-board') { composer = null; const selectedBoard = state.boards.find(item => item.id === target.dataset.id && !item.archived); if (!selectedBoard) return; if (selectedBoard.id !== state.boardId) { state.labelFilter = []; state.memberFilter = []; } state.boardId = selectedBoard.id; state.view = 'board'; state.query = ''; rememberBoard(selectedBoard); updateBoardUrl(selectedBoard); $('#sidebar')?.classList.remove('open'); return renderApp(); }
   if (action === 'change-board-color') return openBoardColorModal(state.boards.find(item => item.id === target.dataset.id) || board);
   if (action === 'home' || action === 'starred') { $('#sidebar')?.classList.remove('open'); state.view = action; state.query = ''; state.onlyStarred = false; state.onlyDue = false; return renderApp(); }
   if (action === 'due-filter') { state.view = 'board'; state.onlyDue = !state.onlyDue; return renderApp(); }
@@ -1618,7 +1657,7 @@ document.addEventListener('click', event => {
   if (!target) return;
   if (target.dataset.action === 'close-modal' && event.target.closest('[data-stop]') && !event.target.classList.contains('close')) return;
   if (window.innerWidth <= 900 && sidebar?.classList.contains('open') && target.closest('#sidebar') && target.dataset.action !== 'toggle-sidebar') { sidebar.classList.remove('open'); $('[data-action="toggle-sidebar"]')?.setAttribute('aria-expanded', 'false'); }
-  if (!modal && ['open-card', 'open-overview-card', 'settings', 'board-settings', 'archived-boards', 'add-board', 'change-board-color', 'rename-board', 'edit-board-description', 'add-list', 'rename-list', 'list-menu', 'archived-cards', 'account', 'add-card-top', 'share', 'invite', 'shortcuts', 'delete-board'].includes(target.dataset.action)) dialogReturnFocus = target;
+  if (!modal && ['open-card', 'open-overview-card', 'settings', 'board-settings', 'archived-boards', 'add-board', 'change-board-color', 'rename-board', 'edit-board-description', 'add-list', 'rename-list', 'list-menu', 'archived-cards', 'account', 'board-filters', 'add-card-top', 'share', 'invite', 'shortcuts', 'delete-board'].includes(target.dataset.action)) dialogReturnFocus = target;
   handleAction(target.dataset.action, target);
 });
 document.addEventListener('keydown', event => {
