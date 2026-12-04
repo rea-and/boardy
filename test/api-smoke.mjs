@@ -159,6 +159,16 @@ try {
     check('member can leave a shared board', (await post('/api/board-membership/leave', { boardId: 'board_closed' }, guestCookie)).status === 200);
     const guestSession = await (await fetch(base2 + '/api/session', { headers: { cookie: guestCookie } })).json();
     check('left board is gone for the member', !guestSession.data.boards.some(board => board.id === 'board_closed'));
+    const exported = await fetch(base2 + '/api/account/export', { headers: { cookie: ownerCookie } });
+    const exportBody = await exported.json();
+    check('account export', exported.headers.get('content-disposition')?.includes('attachment') && exportBody.account.email === 'owner@example.com' && exportBody.workspace.boards[0].id === 'board_closed' && !JSON.stringify(exportBody).includes('passwordHash'));
+    check('rejoin for deletion test', (await post('/api/invitations/' + (await (await post('/api/board-invitations', { boardId: 'board_closed', email: 'guest@example.com', role: 'viewer' }, ownerCookie)).json()).invitationUrl.split('/invite-')[1], {}, guestCookie)).status === 200);
+    check('delete needs the password', (await post('/api/account/delete', { password: 'wrong' }, ownerCookie)).status === 403);
+    check('delete account', (await post('/api/account/delete', { password: 'password123' }, ownerCookie)).status === 200);
+    check('deleted session is gone', (await fetch(base2 + '/api/revisions', { headers: { cookie: ownerCookie } })).status === 401);
+    const afterDelete = await (await fetch(base2 + '/api/session', { headers: { cookie: guestCookie } })).json();
+    check('members lose access to deleted owner boards', !afterDelete.data.boards.some(board => board.id === 'board_closed'));
+    check('deleted email can no longer sign in', (await post('/api/login', { email: 'owner@example.com', password: 'password123' })).status === 401);
     check('leaving twice is refused', (await post('/api/board-membership/leave', { boardId: 'board_closed' }, guestCookie)).status === 404);
   } finally { reopened.kill(); fs.rmSync(dataDir2, { recursive: true, force: true }); }
 }

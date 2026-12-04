@@ -58,7 +58,7 @@ It runs as a small dependency-free Node.js application, is easy to deploy with D
 
 - Registration and login with salted Node.js `scrypt` password hashing.
 - Random HttpOnly session cookies.
-- Account settings to change your name, email address and password, and to sign out other sessions.
+- Account settings to change your name, email address and password, sign out other sessions, export your data, or delete your account.
 - Persistent local JSON storage with portable export/import.
 - Docker Compose, native Node.js, systemd, Apache, Nginx, and Caddy deployment paths.
 

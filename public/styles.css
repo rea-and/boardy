@@ -658,3 +658,6 @@
 .auth-footnote{color:var(--muted-2);font-size:12px;line-height:1.5;margin:16px 0 0}
 #forgot-form .auth-submit,#reset-form .auth-submit{margin-bottom:22px}
 .modal-form-footer .leave-board{margin-right:auto;color:#ff9e7a;cursor:pointer}
+.account-sessions a.secondary-btn{flex:0 0 auto;color:var(--ink);text-decoration:none;font-size:13px;padding:9px 12px;border-radius:10px;font-weight:700}
+.account-danger .danger-btn{flex:0 0 auto;padding:9px 12px;font-size:13px;cursor:pointer}
+.account-body .account-form .field{margin-bottom:0}

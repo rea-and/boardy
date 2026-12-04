@@ -713,7 +713,7 @@ function dismissModal() {
 }
 function renderInputModal() {
   const inputType = modal.inputType || 'text';
-  $('#modal-root').innerHTML = '<div class=\"modal-layer\" data-action=\"close-modal\"><div class=\"modal modal--small\" data-stop><div class=\"modal-head\"><h2>' + esc(modal.heading) + '</h2><button class=\"icon-btn close\" data-action=\"close-modal\">×</button></div><form class=\"modal-form\" id=\"input-modal-form\"><div class=\"modal-body\"><div class=\"field\"><label for=\"input-modal-value\">' + esc(modal.label || 'Name') + '</label><input class=\"inline-input\" id=\"input-modal-value\" type=\"' + inputType + '\" value=\"' + esc(modal.value || '') + '\" placeholder=\"' + esc(modal.placeholder || '') + '\" autocomplete=\"off\" required /></div>' + (modal.hint ? '<p class=\"modal-hint\">' + esc(modal.hint) + '</p>' : '') + '</div><div class=\"modal-form-footer\"><button type=\"button\" class=\"ghost-btn close\" data-action=\"close-modal\">Cancel</button><button type=\"submit\" class=\"primary-btn\">' + esc(modal.submitLabel || 'Save') + '</button></div></form></div></div>';
+  $('#modal-root').innerHTML = '<div class=\"modal-layer\" data-action=\"close-modal\"><div class=\"modal modal--small\" data-stop><div class=\"modal-head\"><h2>' + esc(modal.heading) + '</h2><button class=\"icon-btn close\" data-action=\"close-modal\">×</button></div><form class=\"modal-form\" id=\"input-modal-form\"><div class=\"modal-body\"><div class=\"field\"><label for=\"input-modal-value\">' + esc(modal.label || 'Name') + '</label><input class=\"inline-input\" id=\"input-modal-value\" type=\"' + inputType + '\" value=\"' + esc(modal.value || '') + '\" placeholder=\"' + esc(modal.placeholder || '') + '\" autocomplete=\"off\" required /></div>' + (modal.hint ? '<p class=\"modal-hint\">' + esc(modal.hint) + '</p>' : '') + '</div><div class=\"modal-form-footer\"><button type=\"button\" class=\"ghost-btn close\" data-action=\"close-modal\">Cancel</button><button type=\"submit\" class=\"' + (modal.danger ? 'danger-btn' : 'primary-btn') + '\">' + esc(modal.submitLabel || 'Save') + '</button></div></form></div></div>';
   const form = $('#input-modal-form');
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -874,6 +874,8 @@ function renderAccountModal() {
     + '<form id="account-profile-form" class="account-form"><div class="modal-label" style="margin-top:0">Profile</div><div class="field"><label for="account-name">Name</label><input id="account-name" autocomplete="name" value="' + esc(user.name) + '" required minlength="2" /></div><div class="field"><label for="account-email">Email address</label><input id="account-email" type="email" autocomplete="email" value="' + esc(user.email) + '" required /></div><div class="field account-email-password" hidden><label for="account-email-password">Current password</label><input id="account-email-password" type="password" autocomplete="current-password" /><small class="modal-hint">Required to change your email address.</small></div><button class="primary-btn" type="submit">Save profile</button></form>'
     + '<form id="account-password-form" class="account-form"><div class="modal-label">Password</div><div class="field"><label for="account-current-password">Current password</label><input id="account-current-password" type="password" autocomplete="current-password" required /></div><div class="field"><label for="account-new-password">New password</label><input id="account-new-password" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required /></div><div class="field"><label for="account-confirm-password">Confirm new password</label><input id="account-confirm-password" type="password" autocomplete="new-password" minlength="8" required /></div><button class="secondary-btn" type="submit">Change password</button><small class="modal-hint">Changing your password signs you out everywhere else.</small></form>'
     + '<div class="modal-label">Sessions</div><div class="account-sessions"><span id="account-sessions-copy">' + esc(sessionsCopy) + '</span><button class="secondary-btn" data-action="sign-out-others" ' + (modal.otherSessions ? '' : 'disabled') + '>Sign out other sessions</button></div>'
+    + '<div class="modal-label">Your data</div><div class="account-sessions"><span>Download your profile, boards and settings as one JSON file.</span><a class="secondary-btn" href="' + esc(appRoot + '/api/account/export') + '" download>↓ Export my data</a></div>'
+    + (isDemo ? '' : '<div class="modal-label">Delete account</div><div class="account-sessions account-danger"><span>Permanently delete your account and every board you own. People you shared boards with lose access.</span><button class="danger-btn" data-action="delete-account">Delete account</button></div>')
     + '</div></div></div>';
   if (isDemo) $('#modal-root').querySelectorAll('.account-form input, .account-form button').forEach(element => { element.disabled = true; });
   const emailInput = $('#account-email');
@@ -1418,6 +1420,17 @@ function handleAction(action, target) {
     } });
   }
   if (action === 'account') { modal = { type: 'account', previousModal: modal?.type === 'settings' ? modal : null }; return renderModal(); }
+  if (action === 'delete-account') {
+    return openInputModal({ heading: 'Delete your account?', label: 'Enter your password to confirm', inputType: 'password', danger: true, hint: 'This permanently deletes your account, every board you own with its cards and attachments, and your access to boards shared with you. It cannot be undone. Export your data first if you want a copy.', submitLabel: 'Delete account permanently', onSubmit: async password => {
+      try {
+        await api('/api/account/delete', { method: 'POST', body: JSON.stringify({ password }) });
+        try { window.localStorage.removeItem('boardy:last-board:' + state.user.id); } catch {}
+        resetClientState();
+        updateBoardUrl(null, true);
+        renderAuth('login', '');
+      } catch (error) { notify(error.message); }
+    } });
+  }
   if (action === 'sign-out-others') {
     target.disabled = true;
     api('/api/account/sign-out-others', { method: 'POST', body: '{}' }).then(result => {

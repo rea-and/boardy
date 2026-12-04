@@ -646,6 +646,37 @@ const server = http.createServer(async (req, res) => {
       writeStore(store);
       return sendJson(res, 200, { ok: true });
     }
+    if (url.pathname === '/api/account/export' && req.method === 'GET') {
+      const user = currentUser(req, store); if (!user) return sendJson(res, 401, { error: 'Please sign in again.' });
+      const { memberships, ...settings } = user.data || {};
+      const sharedWithMe = membershipsFor(user).map(membership => {
+        const owner = store.users.find(candidate => candidate.id === membership.ownerId);
+        const board = owner && findOwnedBoard(owner, membership.boardId);
+        return board ? { boardId: board.id, boardTitle: board.title, ownerName: owner.name, role: normalizeRole(membership.role), acceptedAt: membership.acceptedAt } : null;
+      }).filter(Boolean);
+      const body = { format: 'boardy-account-export', version: 1, exportedAt: now(), account: { ...safeUser(user), createdAt: user.createdAt }, workspace: settings, sharedWithMe };
+      const filename = `boardy-account-${now().slice(0, 10)}.json`;
+      return sendJson(res, 200, body, { 'content-disposition': `attachment; filename="${filename}"` });
+    }
+    if (url.pathname === '/api/account/delete' && req.method === 'POST') {
+      const user = currentUser(req, store); if (!user) return sendJson(res, 401, { error: 'Please sign in again.' });
+      if (user.email === 'demo@boardy.local') return sendJson(res, 403, { error: 'The demo account can’t be deleted.' });
+      if (authBlocked(address)) return sendJson(res, 429, { error: 'Too many attempts. Try again in a few minutes.' });
+      const body = await readBody(req);
+      if (!passwordMatches(String(body.password || ''), user)) { recordAuthFailure(address); return sendJson(res, 403, { error: 'Your password is incorrect.' }); }
+      const ownedBoardIds = new Set((user.data?.boards || []).map(board => board.id));
+      store.users = store.users.filter(candidate => candidate.id !== user.id);
+      for (const other of store.users) {
+        // Members lose access to the deleted owner's boards, and the deleted user leaves everyone else's.
+        if (other.data && Array.isArray(other.data.memberships)) other.data.memberships = other.data.memberships.filter(membership => membership.ownerId !== user.id && !ownedBoardIds.has(membership.boardId));
+        for (const board of other.data?.boards || []) if (Array.isArray(board.members)) board.members = board.members.filter(member => member.id !== user.id);
+      }
+      store.invitations = (store.invitations || []).filter(invitation => invitation.ownerId !== user.id && invitation.acceptedBy !== user.id);
+      store.passwordResets = (store.passwordResets || []).filter(reset => reset.userId !== user.id);
+      for (const [token, session] of Object.entries(store.sessions)) if (session.userId === user.id) delete store.sessions[token];
+      writeStore(store);
+      return sendJson(res, 200, { ok: true }, { 'set-cookie': sessionCookie('', 0) });
+    }
     if (url.pathname === '/api/account/sign-out-others' && req.method === 'POST') {
       const user = currentUser(req, store); if (!user) return sendJson(res, 401, { error: 'Please sign in again.' });
       const current = sessionTokenFor(req);
