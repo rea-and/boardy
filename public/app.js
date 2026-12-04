@@ -64,7 +64,7 @@ const boardColorOptions = [
 const backupFormat = 'boardy-backup';
 const backupVersion = 1;
 const maxBackupBytes = 7_000_000;
-let state = { user: null, boards: [], theme: 'dark', wallpaper: 'aurora', sidebarCollapsed: false, boardId: null, view: 'home', query: '', onlyDue: false, onlyStarred: false };
+let state = { user: null, boards: [], theme: 'dark', wallpaper: 'aurora', sidebarCollapsed: false, boardId: null, view: 'board', query: '', onlyDue: false, onlyStarred: false };
 let modal = null;
 let cardSaveStatus = 'Saved';
 let saveTimer;
@@ -314,7 +314,7 @@ function resetClientState() {
   modal = null;
   dialogModel = null;
   dialogReturnFocus = null;
-  state = { user: null, boards: [], theme: state.theme, wallpaper: state.wallpaper, sidebarCollapsed: false, boardId: null, view: 'home', query: '', onlyDue: false, onlyStarred: false };
+  state = { user: null, boards: [], theme: state.theme, wallpaper: state.wallpaper, sidebarCollapsed: false, boardId: null, view: 'board', query: '', onlyDue: false, onlyStarred: false };
 }
 function handleSessionExpired() {
   resetClientState();
@@ -454,10 +454,55 @@ function renderApp() {
   applyBoardBackground(board);
   $('.board-toolbar [data-action="settings"]')?.setAttribute('data-action', 'board-settings');
   syncBoardAccessUI(board);
+  if (isOverview()) renderOverviewShell();
   $('#search').addEventListener('input', event => { state.query = event.target.value; $('#search-clear').classList.toggle('hidden', !state.query); renderBoardOnly(); });
   wireDragAndDrop();
   wireColumnDragAndDrop();
   markTruncatedDescriptions();
+}
+function isOverview() { return state.view === 'home' || state.view === 'starred'; }
+function overviewCards() {
+  const search = state.query.toLowerCase().trim();
+  return state.boards.filter(board => !board.archived).map(board => ({
+    board,
+    items: (board.lists || []).flatMap(list => (list.cards || []).map(card => ({ card, list })))
+      .filter(({ card }) => (state.view !== 'starred' || card.starred) && (!state.onlyDue || isDueSoon(card.due)) && (!search || searchableCard(card).includes(search)))
+  })).filter(group => group.items.length);
+}
+function renderOverviewRow(board, list, card) {
+  const total = (card.checklist || []).length;
+  const done = (card.checklist || []).filter(item => item.done).length;
+  const labels = (card.labels || []).map(label => '<span class="label ' + esc(label.color || '') + '">' + esc(label.name) + '</span>').join('');
+  const meta = [
+    '<span class="overview-list-name">' + esc(list.title) + '</span>',
+    card.due ? '<span class="card-stat due ' + (isOverdue(card.due) ? 'overdue' : '') + '">◷ ' + esc(formatDate(card.due)) + '</span>' : '',
+    total ? '<span class="card-stat">☑ ' + done + '/' + total + '</span>' : '',
+    card.starred ? '<span class="card-stat overview-star" aria-label="Starred">★</span>' : ''
+  ].join('');
+  return '<button class="overview-card" data-action="open-overview-card" data-board="' + esc(board.id) + '" data-list="' + esc(list.id) + '" data-id="' + esc(card.id) + '"><span class="overview-card-title">' + esc(card.title) + '</span>' + (labels ? '<span class="labels overview-labels">' + labels + '</span>' : '') + '<span class="overview-card-meta">' + meta + '</span></button>';
+}
+function renderOverviewList() {
+  const container = $('#overview-list');
+  if (!container) return;
+  const groups = overviewCards();
+  const count = groups.reduce((sum, group) => sum + group.items.length, 0);
+  const filtering = Boolean(state.query.trim() || state.onlyDue);
+  const emptyTitle = filtering ? 'No matching cards' : state.view === 'starred' ? 'No starred cards yet' : 'No cards yet';
+  const emptyHint = filtering ? 'Try another search or filter.' : state.view === 'starred' ? 'Star a card on any board to keep it here.' : 'Cards from all your boards will appear here.';
+  container.innerHTML = groups.length ? groups.map(group => '<section class="overview-group"><header><i class="board-color" style="background:' + safePublicColor(group.board.color) + '"></i><button class="overview-board-link" data-action="select-board" data-id="' + esc(group.board.id) + '">' + esc(group.board.title) + '</button><span class="count">' + group.items.length + '</span></header><div class="overview-rows">' + group.items.map(item => renderOverviewRow(group.board, item.list, item.card)).join('') + '</div></section>').join('') : '<div class="empty"><strong>' + emptyTitle + '</strong><span>' + emptyHint + '</span></div>';
+  const meta = $('.board-meta');
+  if (meta) meta.textContent = count + (count === 1 ? ' card' : ' cards');
+}
+function renderOverviewShell() {
+  const starred = state.view === 'starred';
+  $('.board-head')?.remove();
+  const content = $('.board-content');
+  if (!content) return;
+  content.classList.add('overview');
+  content.innerHTML = '<section class="board-head overview-head"><div class="board-head-main"><h1 class="board-title">' + (starred ? 'Starred cards' : 'All cards') + '</h1><p class="board-subtitle">' + (starred ? 'Starred cards from every board you can open.' : 'Every card across your active boards.') + '</p></div></section><div class="board-toolbar"><button class="toolbar-btn ' + (state.onlyDue ? 'active' : '') + '" data-action="overview-due-filter">◷ Due soon</button><span class="board-meta"></span></div><div class="board-scroll overview-scroll"><div id="overview-list" class="overview-list"></div></div>';
+  const search = $('#search');
+  if (search) search.placeholder = 'Search cards in all boards';
+  renderOverviewList();
 }
 function renderEmptyWorkspace() { const hasArchived = state.boards.some(board => board.archived); $('#app').innerHTML = '<div class=\"empty\" style=\"min-height:100vh;display:grid;place-items:center\"><div><strong>' + (hasArchived ? 'Your active boards are clear.' : 'Your workspace is ready.') + '</strong><span>' + (hasArchived ? 'Restore an archived board or create a new one.' : 'Create your first board to get started.') + '</span><div class=\"empty-actions\"><button class=\"primary-btn\" data-action=\"add-board\">Create a board</button>' + (hasArchived ? '<button class=\"secondary-btn\" data-action=\"archived-boards\">View archived boards</button>' : '') + '</div></div></div><div id=\"modal-root\"></div><div class=\"toast\"></div>'; }
 function renderColumns(board) {
@@ -565,6 +610,7 @@ function markTruncatedDescriptions(root = document) {
   });
 }
 function renderBoardOnly() {
+  if (isOverview()) return renderOverviewList();
   const board = currentBoard();
   const columns = $('.columns');
   if (!columns) return;
@@ -1050,6 +1096,13 @@ function handleAction(action, target) {
   if (!canManageBoard(board) && ['board-settings', 'change-board-color', 'rename-board', 'edit-board-description', 'toggle-star', 'archive-board', 'delete-board', 'share', 'invite', 'clear-board-background'].includes(action)) return notify('Only the board owner can do that');
   if (!canEditBoard(board) && ['toggle-card-star', 'move-card-up', 'move-card-down', 'move-card-left', 'move-card-right', 'move-list-left', 'move-list-right', 'add-list', 'rename-list', 'add-card-top', 'add-card', 'toggle-check', 'add-check', 'edit-check', 'cancel-check', 'save-check', 'move-check-up', 'move-check-down', 'remove-check', 'add-label', 'remove-label', 'set-due', 'clear-due', 'add-member', 'toggle-member', 'duplicate-card', 'delete-card', 'remove-attachment', 'add-comment'].includes(action)) return;
   if (action === 'open-card') return openCard(target.dataset.id, target.dataset.list);
+  if (action === 'open-overview-card') {
+    const cardBoard = state.boards.find(item => item.id === target.dataset.board && !item.archived);
+    if (!cardBoard) return;
+    state.boardId = cardBoard.id;
+    return openCard(target.dataset.id, target.dataset.list);
+  }
+  if (action === 'overview-due-filter') { state.onlyDue = !state.onlyDue; return renderApp(); }
   if (action.startsWith('move-card-')) {
     const listIndex = board.lists.findIndex(list => list.id === target.dataset.list);
     const list = board.lists[listIndex];
@@ -1125,8 +1178,7 @@ function handleAction(action, target) {
   if (action === 'clear-search') { state.query = ''; renderApp(); $('#search').focus(); return; }
   if (action === 'select-board') { const selectedBoard = state.boards.find(item => item.id === target.dataset.id && !item.archived); if (!selectedBoard) return; state.boardId = selectedBoard.id; state.view = 'board'; state.query = ''; rememberBoard(selectedBoard); updateBoardUrl(selectedBoard); $('#sidebar')?.classList.remove('open'); return renderApp(); }
   if (action === 'change-board-color') return openBoardColorModal(state.boards.find(item => item.id === target.dataset.id) || board);
-  if (action === 'home') { $('#sidebar')?.classList.remove('open'); state.view = 'home'; state.onlyStarred = false; state.onlyDue = false; return renderApp(); }
-  if (action === 'starred') { $('#sidebar')?.classList.remove('open'); state.view = 'starred'; state.onlyStarred = true; state.onlyDue = false; return renderApp(); }
+  if (action === 'home' || action === 'starred') { $('#sidebar')?.classList.remove('open'); state.view = action; state.query = ''; state.onlyStarred = false; state.onlyDue = false; return renderApp(); }
   if (action === 'due-filter') { state.view = 'board'; state.onlyDue = !state.onlyDue; return renderApp(); }
   if (action === 'starred-filter') { state.view = 'board'; state.onlyStarred = !state.onlyStarred; return renderApp(); }
   if (action === 'add-board') return openInputModal({ heading: 'Create a board', label: 'Board name', placeholder: 'e.g. Product launch', submitLabel: 'Create board', onSubmit: title => {
@@ -1248,7 +1300,7 @@ document.addEventListener('click', event => {
   if (!target) return;
   if (target.dataset.action === 'close-modal' && event.target.closest('[data-stop]') && !event.target.classList.contains('close')) return;
   if (window.innerWidth <= 900 && sidebar?.classList.contains('open') && target.closest('#sidebar') && target.dataset.action !== 'toggle-sidebar') { sidebar.classList.remove('open'); $('[data-action="toggle-sidebar"]')?.setAttribute('aria-expanded', 'false'); }
-  if (!modal && ['open-card', 'settings', 'board-settings', 'archived-boards', 'add-board', 'change-board-color', 'rename-board', 'edit-board-description', 'add-list', 'rename-list', 'add-card-top', 'add-card', 'share', 'invite', 'shortcuts', 'delete-board'].includes(target.dataset.action)) dialogReturnFocus = target;
+  if (!modal && ['open-card', 'open-overview-card', 'settings', 'board-settings', 'archived-boards', 'add-board', 'change-board-color', 'rename-board', 'edit-board-description', 'add-list', 'rename-list', 'add-card-top', 'add-card', 'share', 'invite', 'shortcuts', 'delete-board'].includes(target.dataset.action)) dialogReturnFocus = target;
   handleAction(target.dataset.action, target);
 });
 document.addEventListener('keydown', event => {
@@ -1294,7 +1346,7 @@ document.addEventListener('keydown', event => {
   if (!state.user || !$('#modal-root')) return;
   const key = event.key.toLowerCase();
   const shortcutBoard = currentBoard();
-  const canCreate = Boolean(shortcutBoard && canEditBoard(shortcutBoard));
+  const canCreate = Boolean(shortcutBoard && canEditBoard(shortcutBoard) && !isOverview());
   if (key === '?' ) { event.preventDefault(); modal = { type: 'shortcuts' }; return renderModal(); }
   if (key === '/') { event.preventDefault(); return $('#search') && $('#search').focus(); }
   if (key === 'n' && canCreate) { event.preventDefault(); return openCardCreateModal(); }

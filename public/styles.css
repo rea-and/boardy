@@ -596,3 +596,23 @@
 .app-shell{height:100vh;height:100dvh;min-height:0;overflow:hidden}
 .main-shell{height:100%;min-height:0;overflow:hidden}
 .sidebar{min-height:0;height:100vh;height:100dvh;overflow-y:auto}
+
+/* All cards and Starred cards: a cross-board overview */
+.board-content.overview .overview-head{padding-left:0;padding-right:0;min-height:0;padding:25px 30px 14px}
+.overview-scroll{padding-top:3px}
+.overview-list{display:flex;flex-direction:column;gap:16px;max-width:920px}
+.overview-group{background:color-mix(in srgb,var(--surface) 86%,transparent);border:1px solid var(--line);border-radius:12px;padding:12px;box-shadow:var(--shadow);backdrop-filter:blur(13px)}
+.overview-group header{display:flex;align-items:center;gap:9px;padding:2px 4px 10px}
+.overview-group header .board-color{width:12px;height:12px;border-radius:4px;flex:0 0 auto}
+.overview-board-link{border:0;background:transparent;color:var(--ink);font-weight:700;font-size:14px;padding:0;cursor:pointer}
+.overview-board-link:hover,.overview-board-link:focus-visible{text-decoration:underline}
+.overview-group header .count{margin-left:auto;color:var(--muted-2);font-size:12px}
+.overview-rows{display:flex;flex-direction:column;gap:6px}
+.overview-card{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title meta" "labels meta";align-items:center;gap:4px 14px;width:100%;text-align:left;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);color:var(--ink);padding:10px 12px;cursor:pointer}
+.overview-card:hover,.overview-card:focus-visible{border-color:var(--line-strong);background:var(--surface-3)}
+.overview-card-title{grid-area:title;font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.overview-labels{grid-area:labels;display:flex;flex-wrap:wrap;gap:5px;margin:0}
+.overview-card-meta{grid-area:meta;display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;white-space:nowrap}
+.overview-list-name{padding:2px 7px;border-radius:5px;background:var(--surface-3);color:var(--muted)}
+.overview-star{color:#f0ba41}
+@media(max-width:900px){.board-content.overview .overview-head{padding:18px 14px 10px}.overview-card{grid-template-columns:1fr;grid-template-areas:"title" "labels" "meta"}.overview-card-meta{flex-wrap:wrap;white-space:normal}}
