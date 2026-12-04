@@ -141,10 +141,12 @@ try {
   // Restart with an owner seeded on disk, then invite someone and let them register with the token.
   const ownerSalt = 'aa'.repeat(16);
   const { scryptSync } = await import('node:crypto');
-  fs.writeFileSync(path.join(dataDir2, 'boardy.json'), JSON.stringify({ users: [{ id: 'user_owner', name: 'Owner Person', email: 'owner@example.com', avatar: 'OP', passwordSalt: ownerSalt, passwordHash: scryptSync('password123', ownerSalt, 64).toString('hex'), data: { boards: [{ id: 'board_closed', title: 'Closed', lists: [] }] } }], sessions: {} }));
+  fs.writeFileSync(path.join(dataDir2, 'boardy.json'), JSON.stringify({ users: [{ id: 'user_owner', name: 'Owner Person', email: 'owner@example.com', avatar: 'OP', passwordSalt: ownerSalt, passwordHash: scryptSync('password123', ownerSalt, 64).toString('hex'), data: { boards: [{ id: 'board_closed', title: 'Closed', lists: [] }] } }], sessions: { expired_session_token: { userId: 'user_owner', expires: 1 }, live_session_token: { userId: 'user_owner', expires: Date.now() + 60_000 } }, passwordResets: [{ tokenHash: 'x', userId: 'user_owner', expiresAt: 1 }] }));
   const reopened = spawn(process.execPath, [path.join(root, 'server/index.js')], { env: { ...process.env, PORT: String(port2), BOARDY_DATA_DIR: dataDir2, BOARDY_SENDMAIL_PATH: sendmail2, BOARDY_ALLOW_REGISTRATION: 'false' }, stdio: 'ignore' });
   try {
     for (let i = 0; i < 50; i += 1) { try { if ((await fetch(base2 + '/api/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
+    const storedOnStart = JSON.parse(fs.readFileSync(path.join(dataDir2, 'boardy.json'), 'utf8'));
+    check('expired sessions and reset links are pruned at startup', !storedOnStart.sessions.expired_session_token && storedOnStart.sessions.live_session_token && storedOnStart.passwordResets.length === 0);
     const login = await post('/api/login', { email: 'owner@example.com', password: 'password123' });
     const ownerCookie = login.headers.get('set-cookie').split(';')[0];
     const invite = await (await post('/api/board-invitations', { boardId: 'board_closed', email: 'guest@example.com', role: 'viewer' }, ownerCookie)).json();

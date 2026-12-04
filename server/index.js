@@ -253,6 +253,24 @@ function writeStore(target = store) {
 // request body has been read, so overlapping requests no longer overwrite each other with
 // stale snapshots taken before an await.
 const store = readStore();
+store.sessions = store.sessions && typeof store.sessions === 'object' ? store.sessions : {};
+store.users = Array.isArray(store.users) ? store.users : [];
+// Expired sessions and used or expired reset links have no further use; drop them so the store
+// doesn't grow forever. Runs at startup and whenever a session is created.
+function pruneExpired(target = store) {
+  const nowMs = Date.now();
+  let removed = 0;
+  for (const [token, session] of Object.entries(target.sessions)) {
+    if (!session || !(session.expires >= nowMs)) { delete target.sessions[token]; removed += 1; }
+  }
+  if (Array.isArray(target.passwordResets)) {
+    const kept = target.passwordResets.filter(reset => !reset.usedAt && reset.expiresAt > nowMs);
+    removed += target.passwordResets.length - kept.length;
+    target.passwordResets = kept;
+  }
+  return removed;
+}
+if (pruneExpired()) writeStore(store);
 
 const boardRev = board => Number.isInteger(board?.rev) ? board.rev : 0;
 function boardContent(board) {
@@ -386,6 +404,7 @@ function authBlocked(address) {
   return entry.count >= 10;
 }
 function recordAuthFailure(address) {
+  if (authAttempts.size > 5_000) for (const [key, entry] of authAttempts) if (Date.now() - entry.started > 15 * 60 * 1000) authAttempts.delete(key);
   const entry = authAttempts.get(address) || { started: Date.now(), count: 0 };
   if (Date.now() - entry.started > 15 * 60 * 1000) { entry.started = Date.now(); entry.count = 0; }
   entry.count += 1;
@@ -439,7 +458,7 @@ const server = http.createServer(async (req, res) => {
       const user = { id: id('user'), name, email, avatar: name.split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase(), passwordSalt: credentials.salt, passwordHash: credentials.hash, data: { boards: [seedBoard(`${name.split(' ')[0]}'s workspace`)], theme: 'dark', wallpaper: 'aurora', sidebarCollapsed: false }, createdAt: now() };
       store.users.push(user);
       const token = crypto.randomBytes(32).toString('hex');
-      store.sessions[token] = { userId: user.id, expires: Date.now() + 1000 * 60 * 60 * 24 * 14 };
+      pruneExpired(); store.sessions[token] = { userId: user.id, expires: Date.now() + 1000 * 60 * 60 * 24 * 14 };
       writeStore(store);
       clearAuthFailures(address);
       return sendJson(res, 201, { user: safeUser(user), data: workspaceData(store, user) }, { 'set-cookie': sessionCookie(token) });
@@ -451,7 +470,7 @@ const server = http.createServer(async (req, res) => {
       const user = store.users.find(item => item.email === email);
       if (!user || !passwordMatches(String(body.password || ''), user)) { recordAuthFailure(address); return sendJson(res, 401, { error: 'Email or password is incorrect.' }); }
       const token = crypto.randomBytes(32).toString('hex');
-      store.sessions[token] = { userId: user.id, expires: Date.now() + 1000 * 60 * 60 * 24 * 14 };
+      pruneExpired(); store.sessions[token] = { userId: user.id, expires: Date.now() + 1000 * 60 * 60 * 24 * 14 };
       writeStore(store);
       clearAuthFailures(address);
       return sendJson(res, 200, { user: safeUser(user), data: workspaceData(store, user) }, { 'set-cookie': sessionCookie(token) });
@@ -460,7 +479,7 @@ const server = http.createServer(async (req, res) => {
       if (!demoEnabled) return sendJson(res, 404, { error: 'The demo workspace is not available on this server.' });
       let user = store.users.find(item => item.email === 'demo@boardy.local');
       if (!user) { const credentials = hashPassword('boardy-demo'); user = { id: id('user'), name: 'Alex Morgan', email: 'demo@boardy.local', avatar: 'AM', passwordSalt: credentials.salt, passwordHash: credentials.hash, data: { boards: [seedBoard('Alex’s workspace')], theme: 'dark', wallpaper: 'aurora', sidebarCollapsed: false }, createdAt: now() }; store.users.push(user); }
-      const token = crypto.randomBytes(32).toString('hex'); store.sessions[token] = { userId: user.id, expires: Date.now() + 1000 * 60 * 60 * 24 * 14 }; writeStore(store);
+      const token = crypto.randomBytes(32).toString('hex'); pruneExpired(); store.sessions[token] = { userId: user.id, expires: Date.now() + 1000 * 60 * 60 * 24 * 14 }; writeStore(store);
       return sendJson(res, 200, { user: safeUser(user), data: workspaceData(store, user) }, { 'set-cookie': sessionCookie(token) });
     }
     if (url.pathname === '/api/logout' && req.method === 'POST') {
@@ -582,7 +601,7 @@ const server = http.createServer(async (req, res) => {
       reset.usedAt = now();
       for (const [token] of sessionsOf(store, user.id)) delete store.sessions[token];
       const token = crypto.randomBytes(32).toString('hex');
-      store.sessions[token] = { userId: user.id, expires: Date.now() + 1000 * 60 * 60 * 24 * 14 };
+      pruneExpired(); store.sessions[token] = { userId: user.id, expires: Date.now() + 1000 * 60 * 60 * 24 * 14 };
       writeStore(store);
       clearAuthFailures(address);
       return sendJson(res, 200, { user: safeUser(user), data: workspaceData(store, user) }, { 'set-cookie': sessionCookie(token) });
