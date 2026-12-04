@@ -1339,7 +1339,19 @@ function handleAction(action, target) {
     card.members = card.members.includes(memberId) ? card.members.filter(id => id !== memberId) : card.members.concat(memberId);
     persist(); renderModal(); renderBoardOnly();
   }
-  if (action === 'duplicate-card') { const copy = JSON.parse(JSON.stringify(card)); copy.id = uid('card'); copy.title += ' (copy)'; list.cards.splice(list.cards.findIndex(item => item.id === card.id) + 1, 0, copy); persist(); modal.cardId = copy.id; renderModal(); renderBoardOnly(); }
+  if (action === 'duplicate-card') {
+    // A copy keeps the card's content but starts with a fresh activity history.
+    const copy = JSON.parse(JSON.stringify(card));
+    copy.id = uid('card');
+    copy.title += ' (copy)';
+    copy.comments = [];
+    delete copy.archived;
+    list.cards.splice(list.cards.findIndex(item => item.id === card.id) + 1, 0, copy);
+    let message = 'Card duplicated';
+    if (!workspaceFits() && (copy.attachments || []).length) { copy.attachments = []; message = 'Card duplicated without attachments to save space'; }
+    if (!workspaceFits()) { list.cards = list.cards.filter(item => item.id !== copy.id); return notify(workspaceFullMessage); }
+    persist(); modal.cardId = copy.id; modal.originalTitle = copy.title; renderModal(); renderBoardOnly(); notify(message);
+  }
   if (action === 'delete-card') {
     const index = list.cards.findIndex(item => item.id === card.id);
     if (index < 0) return;
