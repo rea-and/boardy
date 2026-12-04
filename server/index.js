@@ -44,7 +44,7 @@ function invitationView(store, invitation) {
   const owner = store.users.find(user => user.id === invitation.ownerId);
   const board = owner && findOwnedBoard(owner, invitation.boardId);
   if (!owner || !board) return null;
-  return { id: invitation.id, email: invitation.email, role: normalizeRole(invitation.role), boardId: invitation.boardId, boardTitle: board.title, ownerName: owner.name, invitedAt: invitation.invitedAt, expiresAt: invitation.expiresAt, status: invitation.status };
+  return { id: invitation.id, email: invitation.email, role: normalizeRole(invitation.role), boardId: invitation.boardId, boardTitle: board.title, ownerName: owner.name, invitedAt: invitation.invitedAt, resentAt: invitation.resentAt || null, expiresAt: invitation.expiresAt, status: invitation.status };
 }
 
 function memberProfile(user, role) {
@@ -778,9 +778,27 @@ const server = http.createServer(async (req, res) => {
       const invitation = { id: id('invite'), tokenHash: sha256(token), ownerId: user.id, boardId: board.id, email, role, status: 'pending', invitedAt: now(), expiresAt: Date.now() + 1000 * 60 * 60 * 24 * 30 };
       store.invitations.push(invitation);
       writeStore(store);
-      const invitationUrl = `${publicOrigin(req, body.appUrl)}/invite-${token}`;
+      const invitationUrl = `${trustedAppUrl(req, body.appPath)}/invite-${token}`;
       const emailDelivered = await sendInvitationEmail(email, user.name, board.title, invitationUrl);
       return sendJson(res, 201, { invitation: invitationView(store, invitation), invitationUrl, emailDelivered });
+    }
+    const resendMatch = url.pathname.match(/^\/api\/board-invitations\/([^/]+)\/resend$/);
+    if (resendMatch && req.method === 'POST') {
+      const user = currentUser(req, store); if (!user) return sendJson(res, 401, { error: 'Please sign in again.' });
+      const invitation = (store.invitations || []).find(item => item.id === decodeURIComponent(resendMatch[1]) && item.ownerId === user.id);
+      if (!invitation || !findOwnedBoard(user, invitation.boardId)) return sendJson(res, 404, { error: 'Invitation not found.' });
+      if (invitation.status !== 'pending') return sendJson(res, 409, { error: 'Only pending invitations can be sent again.' });
+      const body = await readBody(req);
+      // Only a hash of each invitation token is stored, so a fresh link replaces the old one.
+      const token = crypto.randomBytes(32).toString('base64url');
+      invitation.tokenHash = sha256(token);
+      invitation.expiresAt = Date.now() + 1000 * 60 * 60 * 24 * 30;
+      invitation.resentAt = now();
+      writeStore(store);
+      const invitationUrl = `${trustedAppUrl(req, body.appPath)}/invite-${token}`;
+      const board = findOwnedBoard(user, invitation.boardId);
+      const emailDelivered = body.email === false ? false : await sendInvitationEmail(invitation.email, user.name, board.title, invitationUrl);
+      return sendJson(res, 200, { invitation: invitationView(store, invitation), invitationUrl, emailDelivered });
     }
     if (url.pathname.startsWith('/api/board-invitations/') && req.method === 'PATCH') {
       const user = currentUser(req, store); if (!user) return sendJson(res, 401, { error: 'Please sign in again.' });
