@@ -358,6 +358,7 @@ async function finishAuthentication(result) {
   } catch (error) { notify(error.message); }
 }
 function renderAuth(mode = 'login', error = '', invitation = pendingInvitation) {
+  document.title = 'Boardy';
   const register = mode === 'register';
   const nameField = register ? '<div class=\"field\"><label for=\"name\">Your name</label><input id=\"name\" name=\"name\" autocomplete=\"name\" placeholder=\"Alex Morgan\" required /></div>' : '';
   const passwordAutocomplete = register ? 'new-password' : 'current-password';
@@ -459,6 +460,7 @@ function renderApp() {
   if (archivedCardCount) $('.board-toolbar .board-meta')?.insertAdjacentHTML('beforebegin', '<button class="toolbar-btn" data-action="archived-cards">▣ Archived cards <small class="archived-count">' + archivedCardCount + '</small></button>');
   syncBoardAccessUI(board);
   if (isOverview()) renderOverviewShell();
+  document.title = (state.view === 'home' ? 'All cards' : state.view === 'starred' ? 'Starred cards' : board.title) + ' · Boardy';
   $('#search').addEventListener('input', event => { state.query = event.target.value; $('#search-clear').classList.toggle('hidden', !state.query); renderBoardOnly(); });
   wireDragAndDrop();
   wireColumnDragAndDrop();
@@ -508,7 +510,7 @@ function renderOverviewShell() {
   if (search) search.placeholder = 'Search cards in all boards';
   renderOverviewList();
 }
-function renderEmptyWorkspace() { const hasArchived = state.boards.some(board => board.archived); $('#app').innerHTML = '<div class=\"empty\" style=\"min-height:100vh;display:grid;place-items:center\"><div><strong>' + (hasArchived ? 'Your active boards are clear.' : 'Your workspace is ready.') + '</strong><span>' + (hasArchived ? 'Restore an archived board or create a new one.' : 'Create your first board to get started.') + '</span><div class=\"empty-actions\"><button class=\"primary-btn\" data-action=\"add-board\">Create a board</button>' + (hasArchived ? '<button class=\"secondary-btn\" data-action=\"archived-boards\">View archived boards</button>' : '') + '</div></div></div><div id=\"modal-root\"></div><div class=\"toast\"></div>'; }
+function renderEmptyWorkspace() { document.title = 'Boardy'; const hasArchived = state.boards.some(board => board.archived); $('#app').innerHTML = '<div class=\"empty\" style=\"min-height:100vh;display:grid;place-items:center\"><div><strong>' + (hasArchived ? 'Your active boards are clear.' : 'Your workspace is ready.') + '</strong><span>' + (hasArchived ? 'Restore an archived board or create a new one.' : 'Create your first board to get started.') + '</span><div class=\"empty-actions\"><button class=\"primary-btn\" data-action=\"add-board\">Create a board</button>' + (hasArchived ? '<button class=\"secondary-btn\" data-action=\"archived-boards\">View archived boards</button>' : '') + '</div></div></div><div id=\"modal-root\"></div><div class=\"toast\"></div>'; }
 function renderColumns(board) {
   const search = state.query.toLowerCase().trim();
   const filtering = Boolean(search || state.onlyDue || state.onlyStarred);
